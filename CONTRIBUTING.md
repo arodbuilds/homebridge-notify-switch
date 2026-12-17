@@ -14,10 +14,12 @@ git clone https://github.com/arodbuilds/homebridge-notify-switch.git
 cd homebridge-notify-switch
 npm install
 npm install --no-save homebridge-config-ui-x   # once, for the settings UI in the dev instance
-npm run watch
+npm run build
+npm link
+npx homebridge -U ./test/hbConfig -D
 ```
 
-`npm run watch` builds the plugin and the settings UI, links the package globally, and starts Homebridge with the development configuration in `test/hbConfig`. Open http://localhost:8581; the dev config runs the Homebridge UI without a login. Whenever a file under `src` changes, nodemon recompiles and restarts Homebridge.
+This builds the plugin and the settings UI, links the package globally, and starts Homebridge with the development configuration in `test/hbConfig`. Open http://localhost:8581; the dev config runs the Homebridge UI without a login. After changing a file under `src`, stop Homebridge with Ctrl+C, run `npx tsc`, and start it again with the last command.
 
 The settings UI has its own build. After editing anything under `homebridge-ui/src`, run:
 
