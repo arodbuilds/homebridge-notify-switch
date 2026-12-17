@@ -48,8 +48,7 @@
     "build:ui": "tsc -p homebridge-ui --noEmit && node scripts/build-ui.mjs",
     "lint": "eslint . --max-warnings=0",
     "prepublishOnly": "npm run lint && npm run build",
-    "test": "npm run build && node --test \"test/harness/*.test.mjs\"",
-    "watch": "npm run build && npm link && nodemon"
+    "test": "npm run build && node --test \"test/harness/*.test.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -59,7 +58,6 @@
     "eslint": "^10.9.0",
     "homebridge": "^2.4.0",
     "libphonenumber-js": "^1.13.12",
-    "nodemon": "^3.1.14",
     "playwright-core": "^1.63.0",
     "qrcode-generator": "^2.0.4",
     "rimraf": "^6.1.3",
