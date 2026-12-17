@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Dependencies.** Updated since 1.3.3: the runtime dependencies `nodemailer` 10.6.3 and `@homebridge/plugin-ui-utils` 2.3.1, and the development dependencies `@types/node` 26.6.11, `bootstrap` 5.3.9, `eslint` 10.16.0, `homebridge` 2.5.1, `libphonenumber-js` 1.13.17, `playwright-core` 1.65.2, `rimraf` 6.1.4 and `typescript-eslint` 8.74.0. `cross-spawn` 7.1.2, `glob` 14.0.9 and `minimatch` 11 in the lockfile close the open Dependabot alerts; all three are development dependencies and are not in the published package.
+- **Node types named in `tsconfig.json`.** `types` lists `node`, so the build no longer depends on another package pulling the Node type definitions in.
+
+### Removed
+
+- **`nodemon` and the `watch` script.** `nodemon` held the lockfile on a `minimatch` version with open advisories. `CONTRIBUTING.md` gives the commands that start the development instance without it.
+
 ## [1.3.3] - 2026-10-28
 
 Adds Node 26 to the supported Node versions. Nothing changes in the configuration format, the settings page, or what the plugin sends.
