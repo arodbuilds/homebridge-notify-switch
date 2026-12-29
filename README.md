@@ -1,6 +1,6 @@
 <img src="assets/notify-switch-banner.png" alt="Notify Switch" width="100%">
 
-[![verified-by-homebridge](https://img.shields.io/badge/_-verified-blueviolet?color=%23491F59&style=flat&logoColor=%23FFFFFF&logo=homebridge)](https://github.com/homebridge/homebridge/wiki/Verified-Plugins)
+[![certified-by-homebridge](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/homebridge/plugins/latest/assets/badges/homebridge-notify-switch.json&style=flat&logo=homebridge&logoColor=white&label=)](https://github.com/homebridge/plugins/wiki/Certified-by-Homebridge)
 [![npm version](https://img.shields.io/npm/v/homebridge-notify-switch)](https://www.npmjs.com/package/homebridge-notify-switch)
 [![npm downloads](https://img.shields.io/npm/dt/homebridge-notify-switch)](https://www.npmjs.com/package/homebridge-notify-switch)
 [![License](https://img.shields.io/github/license/arodbuilds/homebridge-notify-switch)](LICENSE)
@@ -194,7 +194,7 @@ Microsoft is retiring password sign-in for third-party apps on personal accounts
 
 #### Other mail servers
 
-Any server that accepts an authenticated SMTP login works, including a mail relay on your own network, as long as its certificate is valid for the host name you enter. Self-signed certificates are rejected because verification cannot be turned off. Use `security: "none"` only for a server on a trusted network that offers no TLS at all; the password travels in clear text in that case.
+Any server that accepts an authenticated SMTP login works, including a mail relay on your own network, as long as its certificate is valid for the host name you enter. Self-signed certificates are rejected because verification cannot be turned off. Use `security: "none"` only for a server on a trusted network that offers no TLS at all; the password travels in clear text in that case, and both the settings UI and the startup log warn about it.
 
 ### Telegram
 
@@ -313,7 +313,7 @@ In `config.json` a switch holds an `actions` array, one action per channel it se
 | `tags` | ntfy only. Up to 8 tags of letters, numbers, dashes, underscores and plus signs; emoji short codes show as icons in the app. |
 | `body` | The message. SMS: 1 to 160 characters from the GSM-7 set, so no emoji. Email: up to 10,000 characters of plain text. Telegram: up to 4,096 characters. ntfy: up to 4,096 characters. |
 
-Recipients from every group plus `recipients` are merged and deduplicated before sending; an action may reach at most 100 recipients. Each SMS, Telegram and ntfy message is one request per recipient with at most five in flight per provider; email is one message per action. Every request has a 10 second timeout and one retry.
+Recipients from every group plus `recipients` are merged and deduplicated before sending; an action may reach at most 100 recipients. Each SMS, Telegram and ntfy message is one request per recipient with at most five in flight per provider; email is one message per action. Every request has a 10 second timeout and at most one retry; a message that may already have been delivered is never sent again.
 
 A configuration with several actions on the same channel on one switch (two SMS messages from one switch, say, as 1.0.x allowed) still starts and sends every action, but the settings UI cannot show it: it displays a warning that upgrading to 1.1 requires reconfiguring the plugin and offers only **Download backup**, **Download backup without credentials** and **Reset plugin to fresh install** until the reset is done. Download a backup for reference, reset, and set the switches up again, using two switches where you had two messages on one channel. A switch that sends to a group with addresses on a channel it has no action for is reported once at startup as a warning, because those people receive nothing; in the settings UI that channel simply shows unticked under **Send by**.
 
@@ -329,7 +329,7 @@ The plugin checks the whole configuration when Homebridge starts and logs every 
 switches[0].actions[0].providerId: no provider with id "twillio-main" (did you mean "twilio-main"?)
 ```
 
-While there are errors nothing is registered. Cached accessories are left in place, so your HomeKit automations survive while you fix a typo. The settings UI runs the same checks and keeps **Save** disabled while any remain. A configuration with no switches at all is valid: nothing is registered and every cached accessory is removed from HomeKit (see [Backup, restore, and reset](#backup-restore-and-reset)).
+While there are errors nothing is registered. Cached accessories are left in place, so your HomeKit automations survive while you fix a typo, and show **No Response** in the Home app until the errors are fixed, because nothing would be sent. The settings UI runs the same checks and keeps **Save** disabled while any remain. A configuration with no switches at all is valid: nothing is registered and every cached accessory is removed from HomeKit (see [Backup, restore, and reset](#backup-restore-and-reset)).
 
 <details>
 <summary>Example platform block in config.json</summary>
@@ -455,7 +455,7 @@ Before 1.2.0 the variables always rendered as `14:05`, `2026-09-08` and `2026-09
 
 ## Cooldown and master switch
 
-**Cooldown.** `cooldownSeconds` sets the minimum time between sends for one switch. Flips inside the window are ignored and logged at info level with the remaining time, so a motion sensor that triggers every few seconds sends one message per window instead of dozens. The cooldown is per switch and starts when a send begins; a restart of Homebridge clears it.
+**Cooldown.** `cooldownSeconds` sets the minimum time between sends for one switch. Flips inside the window are ignored and logged at info level with the remaining time, so a motion sensor that triggers every few seconds sends one message per window instead of dozens. The cooldown is per switch and starts when a send begins; a restart of Homebridge clears it. If a flip reaches nobody because every send failed, the cooldown is released so the next trigger can try again; a send that timed out keeps it, since the message may have arrived.
 
 **Master switch.** A platform-level switch named `Notifications Enabled` by default appears in the Home app. While it is off, no switch sends anything and every flip is logged as suppressed. Use it as a single kill switch when you are testing automations or having work done at home. Its state survives a Homebridge restart. Rename it with `masterSwitch.name`, or set `masterSwitch.enabled` to `false` to hide it entirely; sends are then never suppressed. **Test send** in the settings UI bypasses the master switch.
 
@@ -497,7 +497,7 @@ At the bottom of the **Settings** section of the settings UI, the **Advanced** d
 - **Restore from backup** takes either file (or a whole Homebridge `config.json` holding a NotifySwitch block), checks it against the same rules the form applies, and lists every problem if it fails. If it passes, the form is replaced with the file's contents and **Save** is enabled; nothing is written until you click Save. A backup without credentials loads with its secret fields empty and marked as errors, so **Save** stays disabled until you enter them again.
 - **Reset plugin to fresh install** opens a confirmation that lists what happens: all providers, groups, switches, and settings are removed; switches disappear from the Home app after the next restart; credentials files on disk are not touched. It offers **Download backup first**, and the red **Confirm** button stays disabled until you type `RESET`. Confirming replaces the form with the empty default configuration and enables **Save**.
 
-After you save a configuration with no switches and restart Homebridge, the plugin removes every accessory it had registered, including the master switch, and forgets the master switch position and any failure sensor state. A configuration with errors never does this: cached accessories stay until the errors are fixed.
+After you save a configuration with no switches and restart Homebridge, the plugin removes every accessory it had registered, including the master switch, and forgets the master switch position and any failure sensor state. A configuration with errors never does this: cached accessories stay, showing No Response, until the errors are fixed.
 
 ## Child bridge
 
@@ -528,7 +528,7 @@ Turn on `debug` in the plugin settings to see full addresses, message bodies, re
 
 - **Nothing appears in HomeKit after a restart**: look for lines starting with a field path such as `switches[0].actions[0].body` in the log. The configuration has errors and nothing is registered until they are fixed. The settings UI lists the same errors.
 - **The switch flips but nothing is sent**: the log says why. `flip suppressed: master switch ... is off` means the master switch is off; `switch is disabled` means `enabled` is false; `cooldown active` means the cooldown has not expired.
-- **`request timed out after 10s`**: the provider did not answer within 10 seconds. The plugin retries once. Check the host's internet connection and DNS; on a Raspberry Pi, also check that the clock is right, since TLS fails with a wrong date.
+- **`request timed out after 10s; the message may have been sent`**: the provider did not answer within 10 seconds. It may still have accepted the message, so the plugin does not send it again; check whether it arrived. Check the host's internet connection and DNS; on a Raspberry Pi, also check that the clock is right, since TLS fails with a wrong date.
 - **The message arrived but a variable was not replaced**: check the spelling; unknown variables are left as typed, and names are case sensitive.
 
 ### Twilio

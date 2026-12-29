@@ -44,6 +44,7 @@ export class NotifySwitchPlatform implements DynamicPlatformPlugin {
     this.api.on('didFinishLaunching', () => {
       this.start().catch((err: unknown) => {
         this.log.error(`startup failed: ${err instanceof Error ? err.message : String(err)}`);
+        this.markUnavailable();
       });
     });
   }
@@ -87,7 +88,8 @@ export class NotifySwitchPlatform implements DynamicPlatformPlugin {
 
     if (!result.config || !result.switches || !result.providers) {
       this.log.error(`Configuration has ${errors} error${errors === 1 ? '' : 's'}; no accessories will be registered until it is fixed. ` +
-        'Cached accessories are left untouched so HomeKit automations are not lost.');
+        'Cached accessories are kept so HomeKit automations are not lost, and show No Response in the Home app.');
+      this.markUnavailable();
       return;
     }
 
@@ -153,6 +155,22 @@ export class NotifySwitchPlatform implements DynamicPlatformPlugin {
     this.api.registerPlatformAccessories(PLUGIN_NAME, PLATFORM_NAME, [accessory]);
     this.cached.set(uuid, accessory);
     return accessory;
+  }
+
+  /**
+   * Makes every accessory answer with an error, which the Home app shows as No Response (SPEC section 4,
+   * item 7). Without a handler HomeKit would accept a flip, report success and leave the switch on while
+   * nothing is sent. Nothing is stored, so the next start with a valid configuration works as before.
+   */
+  private markUnavailable(): void {
+    const { HapStatusError, HAPStatus } = this.api.hap;
+    const fail = (): never => {
+      throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    };
+    for (const accessory of this.cached.values()) {
+      accessory.getService(this.Service.Switch)?.getCharacteristic(this.Characteristic.On).onGet(fail).onSet(fail);
+      accessory.getService(this.Service.ContactSensor)?.getCharacteristic(this.Characteristic.ContactSensorState).onGet(fail);
+    }
   }
 
   /** Unregisters every cached accessory and clears the state persisted in their contexts. */

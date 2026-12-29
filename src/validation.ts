@@ -2,6 +2,7 @@ import { DIAL_CODES, normalizePhone } from './countries.js';
 import type { PluginLogger } from './logging.js';
 import {
   COUNTRY_PATTERN, DISPLAY_NAME_PATTERN, EMAIL_PATTERN, HAP_NAME_MAX_LENGTH, HAP_NAME_PATTERN, NTFY_MAX_TAGS, NTFY_TAG_PATTERN, NTFY_TOPIC_PATTERN,
+  PLAIN_EMAIL_PATTERN,
   SLUG_PATTERN, TELEGRAM_CHAT_ID_PATTERN, UUID_PATTERN,
 } from './patterns.js';
 import { CHANNEL_ACTION_LABEL, CHANNEL_ADDRESS_NOUN, uncoveredChannels } from './coverage.js';
@@ -183,6 +184,9 @@ function readEmailIdentity(c: Collector, obj: Raw, key: string, path: string): E
   if (!address) {
     return undefined;
   }
+  if (EMAIL_PATTERN.test(address) && !PLAIN_EMAIL_PATTERN.test(address)) {
+    c.warn(`${path}.${key}.address`, `${quoteValue(address)} is not a valid email address; email from this provider may fail`);
+  }
   const name = readString(c, value, 'name', `${path}.${key}`);
   return { address, name: name ? stripLineBreaks(name) : undefined };
 }
@@ -280,6 +284,12 @@ function normalizeAddressList(c: Collector, values: string[], path: string, chan
   case 'sms':
     return normalizePhoneList(c, values, path, defaultCountry);
   case 'email':
+    values.forEach((value, i) => {
+      // A warning, so an address saved before 1.3.4 does not stop every switch; `sendAction` skips it.
+      if (EMAIL_PATTERN.test(value) && !PLAIN_EMAIL_PATTERN.test(value)) {
+        c.warn(`${path}[${i}]`, `${quoteValue(value)} is not a valid email address; nothing will be sent to it`);
+      }
+    });
     return checkList(c, values, path, EMAIL_PATTERN, 'a valid email address');
   case 'telegram':
     return checkList(c, values, path, TELEGRAM_CHAT_ID_PATTERN, 'a Telegram chat id (digits only, negative for group chats)');
@@ -360,11 +370,16 @@ function readProvider(
     if (!from) {
       c.error(`${path}.from.address`, 'is required');
     }
+    const security = readEnum<SmtpSecurity>(c, raw, 'security', path, SMTP_SECURITIES, 'ssl') ?? 'ssl';
+    if (security === 'none') {
+      c.warn(`${path}.security`, 'is "none", so the password may be sent unencrypted; use "ssl" or "starttls" unless this is a mail server '
+        + 'on your own network that supports neither');
+    }
     return {
       id, type, name, credentialsFile,
       host: readString(c, raw, 'host', path, { required: true }) ?? '',
       port: readInteger(c, raw, 'port', path, { fallback: 465, min: 1, max: 65535 }),
-      security: readEnum<SmtpSecurity>(c, raw, 'security', path, SMTP_SECURITIES, 'ssl') ?? 'ssl',
+      security,
       username: readString(c, raw, 'username', path, { required: true }) ?? '',
       password: typeof raw.password === 'string' ? raw.password : (readString(c, raw, 'password', path, { required: true }) ?? ''),
       from: from ?? { address: '' },

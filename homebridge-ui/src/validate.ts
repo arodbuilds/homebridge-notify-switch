@@ -1,8 +1,8 @@
 import { firstNonGsm7Character, SMS_MAX_LENGTH } from '../../src/gsm7.js';
 import {
-  ACCOUNT_SID_PATTERN, API_KEY_SID_PATTERN, BOT_TOKEN_PATTERN, DISPLAY_NAME_PATTERN, E164_PATTERN, EMAIL_PATTERN, HAP_NAME_MAX_LENGTH,
-  HAP_NAME_PATTERN, MESSAGING_SERVICE_SID_PATTERN, NTFY_MAX_TAGS, NTFY_TAG_PATTERN, NTFY_TOPIC_PATTERN, SLUG_PATTERN, TELEGRAM_CHAT_ID_PATTERN,
-  UUID_PATTERN,
+  ACCOUNT_SID_PATTERN, API_KEY_SID_PATTERN, BOT_TOKEN_PATTERN, DISPLAY_NAME_PATTERN, E164_PATTERN, HAP_NAME_MAX_LENGTH,
+  HAP_NAME_PATTERN, MESSAGING_SERVICE_SID_PATTERN, NTFY_MAX_TAGS, NTFY_TAG_PATTERN, NTFY_TOPIC_PATTERN, PLAIN_EMAIL_PATTERN, SLUG_PATTERN,
+  TELEGRAM_CHAT_ID_PATTERN, UUID_PATTERN,
 } from '../../src/patterns.js';
 import { CHANNELS, DATE_FORMATS, TIME_FORMATS } from '../../src/types.js';
 import type { Channel } from '../../src/types.js';
@@ -103,7 +103,7 @@ function checkAddress(issues: Issues, channel: Channel, value: string, path: str
     }
     return true;
   case 'email':
-    if (!EMAIL_PATTERN.test(text)) {
+    if (!PLAIN_EMAIL_PATTERN.test(text)) {
       issues.add(path, label, `${what} "${text}" is not a valid email address.`);
       return false;
     }
@@ -178,7 +178,7 @@ function checkProvider(issues: Issues, p: UiProvider, i: number, seen: Map<strin
     if (p.messagingServiceSid.trim() && !MESSAGING_SERVICE_SID_PATTERN.test(p.messagingServiceSid.trim())) {
       issues.add(`${path}.messagingServiceSid`, label, VALIDATION.messagingServiceSid);
     }
-    if (p.emailFrom.address.trim() && !EMAIL_PATTERN.test(p.emailFrom.address.trim())) {
+    if (p.emailFrom.address.trim() && !PLAIN_EMAIL_PATTERN.test(p.emailFrom.address.trim())) {
       issues.add(`${path}.emailFrom.address`, label, 'Email From address is not a valid email address.');
     }
     if (!p.emailFrom.address.trim() && p.emailFrom.name.trim()) {
@@ -198,7 +198,7 @@ function checkProvider(issues: Issues, p: UiProvider, i: number, seen: Map<strin
     if (!fromFile && !p.password) {
       issues.add(`${path}.password`, label, VALIDATION.required(FIELD_LABELS.password));
     }
-    requiredOrFormat('from.address', p.from.address.trim(), FIELD_LABELS.fromAddress, EMAIL_PATTERN, VALIDATION.fromAddress, false);
+    requiredOrFormat('from.address', p.from.address.trim(), FIELD_LABELS.fromAddress, PLAIN_EMAIL_PATTERN, VALIDATION.fromAddress, false);
     break;
   case 'telegram':
     requiredOrFormat('botToken', p.botToken.trim(), FIELD_LABELS.botToken, BOT_TOKEN_PATTERN, VALIDATION.botToken);

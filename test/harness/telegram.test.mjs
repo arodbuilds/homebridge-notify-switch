@@ -101,14 +101,14 @@ test('telegram: a second 429 is reported as a failure', async (t) => {
   }
 });
 
-test('telegram: timeout is retried once and reported', async (t) => {
+test('telegram: a send that times out is reported as possibly sent and never repeated', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fetch = installFetch(() => 'hang');
   try {
     const results = await settle(t, provider().send({ channel: 'telegram', recipients: ['1'], body: 'hi' }));
     assert.equal(results[0].ok, false);
-    assert.equal(results[0].error, 'request timed out after 10s');
-    assert.equal(fetch.calls.length, 2);
+    assert.equal(results[0].error, 'request timed out after 10s; the message may have been sent');
+    assert.equal(fetch.calls.length, 1);
   } finally {
     fetch.restore();
   }

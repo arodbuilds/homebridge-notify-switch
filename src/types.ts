@@ -219,6 +219,8 @@ export interface SendRequest {
 }
 
 export interface RecipientResult {
+  /** Set on a failure where the provider may still have delivered the message: a timeout or a dropped connection. */
+  uncertain?: boolean;
   recipient: string;
   ok: boolean;
   /** Provider message id, operation id, etc. */

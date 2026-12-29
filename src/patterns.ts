@@ -25,6 +25,15 @@ export const DISPLAY_NAME_MAX_LENGTH = 64;
 
 /** Email addresses: no whitespace, one @, a dot in the domain, and no control or format characters (which could shape a log line). */
 export const EMAIL_PATTERN = /^[^\s@\p{Cc}\p{Cf}]+@[^\s@\p{Cc}\p{Cf}]+\.[^\s@\p{Cc}\p{Cf}]+$/u;
+
+/**
+ * An email address with nothing a mail library or server could read as something else (SPEC section 5.3): on top
+ * of `EMAIL_PATTERN`, no comma, semicolon, colon, quote, backslash or bracket, no dot at the start and no empty
+ * domain label. `a,b@example.com` would otherwise be read as a list and delivered to `b@example.com`. The settings
+ * UI requires it; at startup a stored address that breaks it is a warning, and `sendAction` never sends to it.
+ */
+export const PLAIN_EMAIL_PATTERN =
+  /^(?!\.)[^\s@\p{Cc}\p{Cf}"(),:;<>[\]\\]+@(?!\.)(?!.*\.\.)[^\s@\p{Cc}\p{Cf}"(),:;<>[\]\\]+\.[^\s@\p{Cc}\p{Cf}"(),:;<>[\]\\]+$/u;
 export const TELEGRAM_CHAT_ID_PATTERN = /^-?\d+$/;
 export const COUNTRY_PATTERN = /^[A-Za-z]{2}$/;
 

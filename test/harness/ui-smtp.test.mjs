@@ -158,3 +158,70 @@ test('smtp presets: a stored preset redisplays locked with the stored values; th
     await browser.close();
   }
 });
+
+test('smtp security: None shows the unencrypted password warning without blocking Save', async (t) => {
+  const browser = await launchOrSkip(t);
+  if (!browser) {
+    return;
+  }
+  try {
+    const page = await openSettings(browser, CONFIG);
+    const card = page.locator(CARD);
+    const notice = card.locator('.ns-security-notice');
+    const security = card.locator('[data-path="providers[0].security"] select');
+    await card.locator('.ns-preset-segments label', { hasText: 'Other' }).click();
+    assert.equal(await notice.isVisible(), false, 'SSL needs no warning');
+    await security.selectOption('none');
+    assert.equal(await notice.isVisible(), true);
+    assert.equal(await notice.textContent(),
+      'Your password may be sent unencrypted. Use SSL or STARTTLS unless this is a mail server on your own network that supports neither.');
+    assert.equal(await page.locator('.issues li').count(), 0, 'a warning, not an error');
+    await security.selectOption('starttls');
+    assert.equal(await notice.isVisible(), false);
+    await security.selectOption('none');
+    await card.locator('.ns-preset-segments label', { hasText: 'Gmail' }).click();
+    assert.equal(await notice.isVisible(), false, 'a preset sets an encrypted connection');
+
+    // A stored None warns as soon as the page opens.
+    const stored = await openSettings(browser, { ...CONFIG, providers: [{ ...SMTP, security: 'none' }] });
+    assert.equal(await stored.locator(`${CARD} .ns-security-notice`).isVisible(), true);
+  } finally {
+    await browser.close();
+  }
+});
+
+test('email addresses: group, extra recipient and From fields flag an address that could be read as another one', async (t) => {
+  const browser = await launchOrSkip(t);
+  if (!browser) {
+    return;
+  }
+  try {
+    const page = await openSettings(browser, {
+      ...CONFIG, switches: [{ ...CONFIG.switches[0], actions: [{ ...CONFIG.switches[0].actions[0], recipients: ['c@example.com'] }] }],
+    });
+    const fields = {
+      '.address-row[data-path="groups[0].email[0]"]': 'Email "a,b@example.com" is not a valid email address.',
+      '[data-path="providers[0].from.address"]': 'From address is not a valid email address.',
+    };
+    for (const [selector, message] of Object.entries(fields)) {
+      const field = page.locator(selector);
+      const input = field.locator('input');
+      const before = await input.inputValue();
+      await input.fill('a,b@example.com');
+      await input.blur();
+      assert.equal(await field.locator('.invalid-feedback').textContent(), message);
+      await page.waitForFunction(() => window.__hb.save.at(-1) === false);
+      await input.fill(before);
+      await input.blur();
+      await page.waitForFunction(() => window.__hb.save.at(-1) === true);
+    }
+    // Extra recipients share the address list; a stored one that breaks the rule is listed as soon as the page opens.
+    const stored = await openSettings(browser, {
+      ...CONFIG, switches: [{ ...CONFIG.switches[0], actions: [{ ...CONFIG.switches[0].actions[0], recipients: ['c@b..com'] }] }],
+    });
+    await stored.waitForFunction(() => window.__hb.save.at(-1) === false);
+    assert.match(await stored.locator('.issues').textContent(), /"c@b\.\.com" is not a valid email address\./);
+  } finally {
+    await browser.close();
+  }
+});

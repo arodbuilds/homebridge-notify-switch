@@ -4,7 +4,8 @@ import type { RecipientResult } from '../types.js';
 /**
  * Small HTTP layer shared by the HTTP-based providers. Implements SPEC section 6 rules 2 and 3:
  * a 10 second timeout, at most one retry with a 2 second backoff (or the provider's retry-after
- * on a rate limit response, honored once), a per-provider in-flight cap via `Semaphore`, and a cap on
+ * on a rate limit response, honored once), no retry of a message that may already have been
+ * delivered, a per-provider in-flight cap via `Semaphore`, and a cap on
  * how much of a response body is read (SPEC section 12, item 12).
  * Nothing here throws; every failure resolves to an `HttpOutcome` with a sanitized error string.
  */
@@ -17,9 +18,17 @@ export interface HttpResponse {
 
 export type HttpOutcome =
   | { ok: true; response: HttpResponse }
-  | { ok: false; error: string };
+  | { ok: false; error: string; uncertain?: boolean };
+
+/** Appended to the error of a send whose outcome is unknown (SPEC section 6, rule 2). */
+export const MAY_HAVE_BEEN_SENT = '; the message may have been sent';
 
 export interface RequestOptions {
+  /**
+   * True for a request that delivers a message. Such a request is repeated only when the first attempt
+   * certainly delivered nothing: no connection was made, or the provider answered 429 or a 5xx.
+   */
+  delivers?: boolean;
   /** Strings that must never appear in an error message (credentials embedded in URLs, for example). */
   redact?: string[];
   /** Extracts a retry-after delay in seconds from a rate limit response body, if the API reports one there. */
@@ -60,6 +69,33 @@ export function describeError(err: unknown): string {
     return err.message;
   }
   return String(err);
+}
+
+/** Error codes that mean no connection was ever made, so nothing can have been delivered. */
+const NOT_CONNECTED_CODES = new Set([
+  'ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'EHOSTDOWN', 'ENETUNREACH', 'ENETDOWN', 'EADDRNOTAVAIL', 'UND_ERR_CONNECT_TIMEOUT',
+]);
+
+/** Error codes of a connection that was lost, or went quiet, after it was made. */
+const CONNECTION_LOST_CODES = new Set([
+  'ECONNRESET', 'ECONNABORTED', 'EPIPE', 'ETIMEDOUT', 'UND_ERR_SOCKET', 'UND_ERR_HEADERS_TIMEOUT', 'UND_ERR_BODY_TIMEOUT',
+]);
+
+/** True when a system error (or every error of an AggregateError, one per address tried) came from connecting. */
+export function isNotConnected(err: unknown): boolean {
+  if (typeof err !== 'object' || err === null) {
+    return false;
+  }
+  const { code, syscall, errors } = err as { code?: unknown; syscall?: unknown; errors?: unknown };
+  if (Array.isArray(errors) && errors.length > 0) {
+    return errors.every(isNotConnected);
+  }
+  return syscall === 'connect' || (typeof code === 'string' && NOT_CONNECTED_CODES.has(code));
+}
+
+function isConnectionLost(err: unknown): boolean {
+  const code = typeof err === 'object' && err !== null ? (err as { code?: unknown }).code : undefined;
+  return typeof code === 'string' && CONNECTION_LOST_CODES.has(code);
 }
 
 function parseRetryAfterHeader(headers: Headers): number | undefined {
@@ -118,7 +154,10 @@ async function readBody(response: Response): Promise<string> {
   return Buffer.concat(chunks).subarray(0, MAX_RESPONSE_BYTES).toString('utf8');
 }
 
-async function attempt(url: string, init: RequestInit, options: RequestOptions): Promise<HttpOutcome> {
+/** One attempt's outcome; `notConnected` marks a failure that certainly delivered nothing. */
+type AttemptOutcome = HttpOutcome & { notConnected?: boolean };
+
+async function attempt(url: string, init: RequestInit, options: RequestOptions): Promise<AttemptOutcome> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(new RequestTimeoutError()), PROVIDER_TIMEOUT_MS);
   try {
@@ -126,8 +165,17 @@ async function attempt(url: string, init: RequestInit, options: RequestOptions):
     const text = await readBody(response);
     return { ok: true, response: { status: response.status, text, headers: response.headers } };
   } catch (err) {
-    const reason = controller.signal.aborted ? controller.signal.reason : err;
-    return { ok: false, error: redact(describeError(reason), options.redact) };
+    const timedOut = controller.signal.aborted;
+    const error = redact(describeError(timedOut ? controller.signal.reason : err), options.redact);
+    if (!options.delivers) {
+      return { ok: false, error };
+    }
+    // `fetch` wraps the system error in `cause`.
+    const cause = (err as { cause?: unknown } | undefined)?.cause ?? err;
+    if (!timedOut && isNotConnected(cause)) {
+      return { ok: false, error, notConnected: true };
+    }
+    return timedOut || isConnectionLost(cause) ? { ok: false, error: error + MAY_HAVE_BEEN_SENT, uncertain: true } : { ok: false, error };
   } finally {
     clearTimeout(timer);
   }
@@ -136,6 +184,8 @@ async function attempt(url: string, init: RequestInit, options: RequestOptions):
 /**
  * Performs the request with the plugin's timeout and retry policy.
  * A response is returned as-is even for non-2xx statuses; callers interpret the status.
+ * With `delivers` set, a timeout or a lost connection is reported instead of repeated, because the
+ * provider may already have accepted the message and a second attempt would deliver it twice.
  */
 export async function request(url: string, init: RequestInit, options: RequestOptions = {}): Promise<HttpOutcome> {
   const first = await attempt(url, init, options);
@@ -151,6 +201,8 @@ export async function request(url: string, init: RequestInit, options: RequestOp
         delayMs = Math.min(seconds * 1000, PROVIDER_MAX_RETRY_AFTER_MS);
       }
     }
+  } else if (options.delivers && !first.notConnected) {
+    return first;
   }
 
   await sleep(delayMs);

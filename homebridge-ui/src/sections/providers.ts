@@ -379,10 +379,20 @@ function smtpFields(app: App, p: UiProvider, path: string, body: HTMLElement, id
     p.port = v;
     app.changed();
   }, { path: `${path}.port`, required: true, min: 1, max: 65535 });
+  // Shown while Security is None (SPEC section 11.2, item 22). A notice, not an error: Save stays enabled.
+  const securityNotice = statusBox();
+  const securityNoticeRow = el('div', { class: 'mb-3 ns-security-notice' }, securityNotice.el);
+  const warnIfUnencrypted = (): void => {
+    const unencrypted = p.security === 'none';
+    securityNoticeRow.hidden = !unencrypted;
+    securityNotice.set(unencrypted ? 'warning' : 'none', SMTP_HELP.securityNone);
+  };
+  warnIfUnencrypted();
   const securityField = selectField('Security', p.security, [
     { value: 'ssl', label: 'SSL' }, { value: 'starttls', label: 'STARTTLS' }, { value: 'none', label: 'None' },
   ], (v) => {
     p.security = v as UiProvider['security'];
+    warnIfUnencrypted();
     app.changed();
   }, { path: `${path}.security` });
   const serverHelp = helpText(SMTP_HELP.server, undefined, 'mb-2 ns-server-help');
@@ -427,6 +437,7 @@ function smtpFields(app: App, p: UiProvider, path: string, body: HTMLElement, id
       server.host.value = preset.host;
       server.port.value = String(preset.port);
       server.security.value = preset.security;
+      warnIfUnencrypted();
     }
     // A name the UI filled in (the chooser's "Email", or an earlier preset's label) follows the preset: Fastmail, Gmail,
     // ...; Other goes back to "Email". A hand-typed name is left alone (SPEC section 11.2, item 22).
@@ -440,6 +451,7 @@ function smtpFields(app: App, p: UiProvider, path: string, body: HTMLElement, id
   // Host, Port and Security on one row at 7, 2 and 3 columns, with the help under the whole row (SPEC section 11.2, item 22).
   body.appendChild(grid(gridCell(7, hostField), gridCell(2, portField), gridCell(3, securityField)));
   body.appendChild(serverHelp);
+  body.appendChild(securityNoticeRow);
   body.appendChild(textField(FIELD_LABELS.username, p.username, (v) => {
     p.username = v;
     app.changed();

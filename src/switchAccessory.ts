@@ -158,6 +158,13 @@ export class NotifySwitchAccessory {
     const sent = total - failed;
     log.info(`${this.label} ${sent} of ${total} message${total === 1 ? '' : 's'} sent${failed > 0 ? `, ${failed} failed` : ''}`);
 
+    // A flip that certainly reached nobody does not hold the cooldown, so the next trigger can try again. The
+    // comparison leaves the window of a newer flip alone (SPEC section 5.4, item 4).
+    const reachedNobody = total > 0 && outcomes.every((outcome) => outcome.results.every((result) => !result.ok && !result.uncertain));
+    if (reachedNobody && this.lastSendAt === now) {
+      this.lastSendAt = 0;
+    }
+
     this.evaluateFailure(total, failed);
   }
 
