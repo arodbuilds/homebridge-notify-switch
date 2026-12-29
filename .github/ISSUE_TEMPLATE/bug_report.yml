@@ -68,13 +68,13 @@ body:
     id: log-lines
     attributes:
       label: Homebridge log lines
-      description: The plugin never logs credentials, but check before pasting.
+      description: The plugin never logs credentials, but debug lines show message text, phone numbers, email addresses and chat IDs. Logs from 1.3.5 and earlier can also show ntfy topic names. Remove anything private before pasting.
       render: shell
   - type: textarea
     id: backup-without-credentials
     attributes:
       label: Backup without credentials
-      description: Settings > Advanced > Download backup without credentials, then paste the contents.
+      description: Settings > Advanced > Download backup without credentials, then paste the contents. Remove any ntfy topic names, phone numbers and addresses first.
       render: json
   - type: checkboxes
     id: checks
