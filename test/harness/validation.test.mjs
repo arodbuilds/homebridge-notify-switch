@@ -278,3 +278,15 @@ test('defaultProviders: an id that does not exist, a provider that cannot serve 
   assert.deepEqual(errors(await validateConfig(notObject, fakeLogger().log)),
     ['platform.defaultProviders: must be an object mapping a channel (sms, email, telegram, ntfy) to a provider id']);
 });
+
+test('validation: an SMTP provider with security none starts with a warning about the password', async () => {
+  const run = (security) => validateConfig(platformConfig({
+    providers: [{ ...SMTP, security }], groups: [{ id: 'family', name: 'Family', email: ['a@example.com'] }], actions: [SMTP_ACTION],
+  }), fakeLogger().log);
+  const none = await run('none');
+  assert.deepEqual(errors(none), []);
+  assert.deepEqual(warnings(none), ['providers[0].security: is "none", so the password may be sent unencrypted; use "ssl" or "starttls" '
+    + 'unless this is a mail server on your own network that supports neither']);
+  assert.deepEqual(warnings(await run('ssl')), []);
+  assert.deepEqual(warnings(await run('starttls')), []);
+});

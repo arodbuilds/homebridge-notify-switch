@@ -148,24 +148,42 @@ test('smtp: a temporary server reply (rate limit) is retried once after 2s, then
   assert.deepEqual(results.map((r) => r.ok), [true, true]);
 });
 
-test('smtp: a connection error is retried once and then reported', async (t) => {
+test('smtp: an error from before the connection was made is retried once and then reported', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const transport = fakeTransport([() => Promise.reject(nodemailerError({ code: 'ECONNECTION', message: 'connect ECONNREFUSED 203.0.113.5:465' }))]);
+  const transport = fakeTransport([() => Promise.reject(nodemailerError({
+    code: 'ESOCKET', originalCode: 'ECONNREFUSED', syscall: 'connect', message: 'connect ECONNREFUSED 203.0.113.5:465',
+  }))]);
   const results = await settle(t, provider(transport).send({ channel: 'email', recipients: RECIPIENTS, subject: 's', body: 'b' }), { steps: 2, stepMs: 2000 });
   assert.equal(transport.sent.length, 2);
   assert.equal(results[0].ok, false);
-  assert.equal(results[0].error, 'SMTP ECONNECTION: connect ECONNREFUSED 203.0.113.5:465');
+  assert.equal(results[0].error, 'SMTP ESOCKET: connect ECONNREFUSED 203.0.113.5:465');
 });
 
-test('smtp: a transport that never answers times out after 10s, is retried once, then reported', async (t) => {
+test('smtp: a transport that never answers times out after 10s and is never repeated', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const transport = fakeTransport([() => new Promise(() => {})]);
   const results = await settle(t, provider(transport).send({ channel: 'email', recipients: RECIPIENTS, subject: 's', body: 'b' }));
-  assert.equal(transport.sent.length, 2);
+  assert.equal(transport.sent.length, 1, 'the server may still deliver the first message');
   for (const result of results) {
     assert.equal(result.ok, false);
-    assert.equal(result.error, 'SMTP ETIMEDOUT: request timed out after 10s');
+    assert.equal(result.error, 'SMTP ETIMEDOUT: request timed out after 10s; the message may have been sent');
+    assert.equal(result.uncertain, true);
   }
+});
+
+test('smtp: a dropped connection is not repeated; a connection or greeting timeout is', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const send = async (error) => {
+    const transport = fakeTransport([() => Promise.reject(nodemailerError(error))]);
+    const pending = provider(transport).send({ channel: 'email', recipients: ['a@example.com'], subject: 's', body: 'b' });
+    const [result] = await settle(t, pending, { steps: 2, stepMs: 2000 });
+    return { attempts: transport.sent.length, uncertain: result.uncertain === true };
+  };
+  assert.deepEqual(await send({ code: 'ECONNECTION', message: 'Connection closed unexpectedly' }), { attempts: 1, uncertain: true });
+  assert.deepEqual(await send({ code: 'ETIMEDOUT', timeoutType: 'SOCKET_TIMEOUT', message: 'Timeout' }), { attempts: 1, uncertain: true });
+  assert.deepEqual(await send({ code: 'ETIMEDOUT', timeoutType: 'CONNECT_TIMEOUT', message: 'Connection timeout' }), { attempts: 2, uncertain: false });
+  assert.deepEqual(await send({ code: 'ETIMEDOUT', timeoutType: 'GREETING_TIMEOUT', message: 'Greeting never received' }), { attempts: 2, uncertain: false });
+  assert.deepEqual(await send({ code: 'EDNS', message: 'getaddrinfo ENOTFOUND mail.example.com' }), { attempts: 2, uncertain: false });
 });
 
 test('smtp: a transport that throws synchronously still resolves to failures', async () => {

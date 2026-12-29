@@ -360,11 +360,16 @@ function readProvider(
     if (!from) {
       c.error(`${path}.from.address`, 'is required');
     }
+    const security = readEnum<SmtpSecurity>(c, raw, 'security', path, SMTP_SECURITIES, 'ssl') ?? 'ssl';
+    if (security === 'none') {
+      c.warn(`${path}.security`, 'is "none", so the password may be sent unencrypted; use "ssl" or "starttls" unless this is a mail server '
+        + 'on your own network that supports neither');
+    }
     return {
       id, type, name, credentialsFile,
       host: readString(c, raw, 'host', path, { required: true }) ?? '',
       port: readInteger(c, raw, 'port', path, { fallback: 465, min: 1, max: 65535 }),
-      security: readEnum<SmtpSecurity>(c, raw, 'security', path, SMTP_SECURITIES, 'ssl') ?? 'ssl',
+      security,
       username: readString(c, raw, 'username', path, { required: true }) ?? '',
       password: typeof raw.password === 'string' ? raw.password : (readString(c, raw, 'password', path, { required: true }) ?? ''),
       from: from ?? { address: '' },

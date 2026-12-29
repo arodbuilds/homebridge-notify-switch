@@ -249,9 +249,9 @@ export class NtfyProvider implements Provider, ProviderDiagnostics {
     }
 
     const url = `${this.server}/${encodeURIComponent(topic)}`;
-    const outcome = await request(url, { method: 'POST', headers, body: req.body }, { redact: this.secrets() });
+    const outcome = await request(url, { method: 'POST', headers, body: req.body }, { redact: this.secrets(), delivers: true });
     if (!outcome.ok) {
-      return { recipient: topic, ok: false, error: outcome.error };
+      return { recipient: topic, ok: false, error: outcome.error, uncertain: outcome.uncertain };
     }
     const { status, text } = outcome.response;
     const json = parseJson(text);

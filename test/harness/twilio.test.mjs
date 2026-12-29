@@ -192,14 +192,15 @@ test('twilio testConnection: a 5xx is retried once and then reported with the Tw
   }
 });
 
-test('twilio: timeout aborts after 10s, retries once after 2s, then reports the timeout', async (t) => {
+test('twilio: a send that times out after 10s is reported as possibly sent and never repeated', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const fetch = installFetch(() => 'hang');
   try {
     const results = await settle(t, provider().send({ channel: 'email', recipients: ['a@example.com'], subject: 's', body: 'b' }));
     assert.equal(results[0].ok, false);
-    assert.equal(results[0].error, 'request timed out after 10s');
-    assert.equal(fetch.calls.length, 2);
+    assert.equal(results[0].error, 'request timed out after 10s; the message may have been sent');
+    assert.equal(results[0].uncertain, true);
+    assert.equal(fetch.calls.length, 1, 'a second request could deliver the message twice');
   } finally {
     fetch.restore();
   }
@@ -240,13 +241,52 @@ test('twilio: a second 429 is reported, not retried again', async (t) => {
   }
 });
 
-test('twilio: network errors are retried once and never leak the API key', async (t) => {
+test('twilio: errors from before a connection was made are retried once and never leak the API key', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const fetch = installFetch(() => new Error(`connect failed while sending ${TWILIO.apiKeySecret} to host`));
+  const fetch = installFetch(() => new Error(`connect failed while sending ${TWILIO.apiKeySecret} to host`, {
+    cause: Object.assign(new Error('refused'), { code: 'ECONNREFUSED', syscall: 'connect' }),
+  }));
   try {
     const results = await settle(t, provider().send({ channel: 'sms', sender: '+16785550100', recipients: ['+16785550101'], body: 'hi' }));
     assert.equal(results[0].ok, false);
-    assert.equal(results[0].error, 'connect failed while sending [redacted] to host');
+    assert.equal(results[0].error, 'connect failed while sending [redacted] to host (ECONNREFUSED)');
+    assert.equal(fetch.calls.length, 2);
+  } finally {
+    fetch.restore();
+  }
+});
+
+test('twilio: a connection lost mid-send is reported as possibly sent and never repeated', async () => {
+  for (const code of ['ECONNRESET', 'UND_ERR_SOCKET']) {
+    const fetch = installFetch(() => new TypeError('fetch failed', { cause: Object.assign(new Error('lost'), { code }) }));
+    try {
+      const results = await provider().send({ channel: 'sms', sender: '+16785550100', recipients: ['+16785550101'], body: 'hi' });
+      assert.equal(results[0].error, `fetch failed (${code}); the message may have been sent`);
+      assert.equal(results[0].uncertain, true);
+      assert.equal(fetch.calls.length, 1);
+    } finally {
+      fetch.restore();
+    }
+  }
+});
+
+test('twilio: a certificate error is not repeated and does not claim the message may have been sent', async () => {
+  const fetch = installFetch(() => new TypeError('fetch failed', { cause: Object.assign(new Error('expired'), { code: 'CERT_HAS_EXPIRED' }) }));
+  try {
+    const results = await provider().send({ channel: 'sms', sender: '+16785550100', recipients: ['+16785550101'], body: 'hi' });
+    assert.equal(results[0].error, 'fetch failed (CERT_HAS_EXPIRED)');
+    assert.ok(!results[0].uncertain);
+    assert.equal(fetch.calls.length, 1);
+  } finally {
+    fetch.restore();
+  }
+});
+
+test('twilio testConnection: a timeout is still retried, because nothing is delivered', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const fetch = installFetch(() => 'hang');
+  try {
+    assert.deepEqual(await settle(t, provider().testConnection()), { ok: false, message: 'request timed out after 10s' });
     assert.equal(fetch.calls.length, 2);
   } finally {
     fetch.restore();

@@ -283,10 +283,11 @@ export class TwilioProvider implements Provider, ProviderDiagnostics {
       body: form.toString(),
     }, {
       redact: [this.config.apiKeySecret, this.config.apiKeySid],
+      delivers: true,
     });
 
     if (!outcome.ok) {
-      return { recipient, ok: false, error: outcome.error };
+      return { recipient, ok: false, error: outcome.error, uncertain: outcome.uncertain };
     }
 
     const { status, text } = outcome.response;
@@ -332,10 +333,11 @@ export class TwilioProvider implements Provider, ProviderDiagnostics {
       body: JSON.stringify(payload),
     }, {
       redact: [this.config.apiKeySecret, this.config.apiKeySid],
+      delivers: true,
     });
 
     if (!outcome.ok) {
-      return req.recipients.map((recipient) => ({ recipient, ok: false, error: outcome.error }));
+      return req.recipients.map((recipient) => ({ recipient, ok: false, error: outcome.error, uncertain: outcome.uncertain }));
     }
 
     const { status, text } = outcome.response;

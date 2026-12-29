@@ -6,8 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.4] - 2026-12-29
+
+Fixes switches that looked like they worked while a configuration mistake kept anything from being sent, and messages that could arrive twice when a server was slow to answer. The configuration format does not change.
+
+### Fixed
+
+- **A configuration with errors no longer looks healthy in the Home app.** While the configuration has an error nothing is sent, but the switches kept from the last start accepted a flip, reported success and stayed on. They now show No Response until the error is fixed, the master switch and failure sensors included. They stay registered, so rooms and automations are kept (SPEC section 4, item 7).
+- **A slow server no longer causes duplicate messages.** When a server took longer than 10 seconds to answer, or dropped the connection after it was made, the plugin sent the message again although the first one may have been delivered. It now reports "the message may have been sent" and does not repeat it, on every channel. Errors from before a connection was made, rate limits and 5xx answers are still retried once (SPEC section 6, rule 2).
+- **A flip that reached nobody no longer holds the cooldown.** When every send of a flip fails, the next trigger can try again. A send that may have been delivered still holds it (SPEC section 5.4, item 4).
+
+### Added
+
+- **Warning for SMTP without encryption.** With Security set to None, the provider card and the startup log say that the password may be sent unencrypted. The setting still works (SPEC section 5.2).
+
 ### Changed
 
+- **README badge.** The Verified by Homebridge badge is replaced by the Certified by Homebridge one, which follows the plugin's current status.
 - **Dependencies.** Updated since 1.3.3: the runtime dependencies `nodemailer` 10.6.3 and `@homebridge/plugin-ui-utils` 2.3.1, and the development dependencies `@types/node` 26.6.11, `bootstrap` 5.3.9, `eslint` 10.16.0, `homebridge` 2.5.1, `libphonenumber-js` 1.13.17, `playwright-core` 1.65.2, `rimraf` 6.1.4 and `typescript-eslint` 8.74.0. `cross-spawn` 7.1.2, `glob` 14.0.9 and `minimatch` 11 in the lockfile close the open Dependabot alerts; all three are development dependencies and are not in the published package.
 - **Node types named in `tsconfig.json`.** `types` lists `node`, so the build no longer depends on another package pulling the Node type definitions in.
 
@@ -407,7 +422,10 @@ Usability and copy. Runtime behavior does not change.
 - The package is no longer marked private and is published as `0.1.0-beta.1`. The published package contains only `dist`, the built settings UI, `config.schema.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `package.json`; the source, tests, specification, and project conventions are excluded.
 - README rewritten as the full user guide: provider setup guides with credential steps and links, recipient groups, switches and actions, HomeKit automations, template variables, cooldown and master switch, failure sensor, `credentialsFile`, child bridge, security notes, and troubleshooting by provider.
 
-[Unreleased]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.1...HEAD
+[Unreleased]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.4...HEAD
+[1.3.4]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.3...v1.3.4
+[1.3.3]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.2...v1.3.3
+[1.3.2]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.1...v1.3.2
 [1.3.1]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.0...v1.3.1
 [1.3.0]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.1.2...v1.2.0

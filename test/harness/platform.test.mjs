@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Characteristic, Service, uuid } from '@homebridge/hap-nodejs';
+import { Characteristic, HAPStatus, HapStatusError, Service, uuid } from '@homebridge/hap-nodejs';
 
 import { NotifySwitchPlatform } from '../../dist/platform.js';
 import { fakeLogger, flush, platformConfig, TWILIO } from './helpers.mjs';
@@ -9,7 +9,7 @@ import { fakeLogger, flush, platformConfig, TWILIO } from './helpers.mjs';
 /**
  * Platform startup against a fake Homebridge API (SPEC section 4, items 4, 7 and 9): a valid
  * configuration with no switches removes every cached accessory and the state persisted in their
- * contexts, while a configuration with errors leaves cached accessories untouched.
+ * contexts, while a configuration with errors keeps cached accessories and makes them show No Response.
  */
 
 class FakeAccessory {
@@ -43,7 +43,7 @@ function fakeApi() {
   const handlers = {};
   const calls = { registered: [], unregistered: [], updated: [] };
   const api = {
-    hap: { Service, Characteristic, uuid },
+    hap: { Service, Characteristic, uuid, HAPStatus, HapStatusError },
     platformAccessory: FakeAccessory,
     user: { storagePath: () => '/nonexistent' },
     on(event, handler) {
@@ -105,7 +105,7 @@ test('startup: a valid configuration with zero switches unregisters every cached
   assert.ok(!/error:/.test(logger.text()), `no errors: ${logger.text()}`);
 });
 
-test('startup: a configuration that fails validation leaves cached accessories untouched', async () => {
+test('startup: a configuration that fails validation keeps cached accessories', async () => {
   const { sw, master } = cachedSet();
   const config = platformConfig({ providers: [TWILIO], actions: [{ providerId: 'twilio-main', channel: 'sms', groups: ['family'], body: '' }] });
   const { calls, logger } = await start(config, [sw, master]);
@@ -113,7 +113,7 @@ test('startup: a configuration that fails validation leaves cached accessories u
   assert.deepEqual(calls.unregistered, [], 'cached accessories stay');
   assert.equal(master.context.masterOn, false, 'the persisted master switch state stays');
   assert.match(logger.text(), /error: switches\[0\]\.actions\[0\]\.body/);
-  assert.match(logger.text(), /Cached accessories are left untouched/);
+  assert.match(logger.text(), /Cached accessories are kept/);
 });
 
 test('startup: a valid configuration registers its switches, keeps the master switch state, and removes only stale accessories', async () => {
@@ -125,4 +125,29 @@ test('startup: a valid configuration registers its switches, keeps the master sw
   assert.deepEqual(calls.unregistered.map((a) => a.displayName), ['Old Switch']);
   assert.equal(master.context.masterOn, false, 'the master switch stays off across the restart');
   assert.match(logger.text(), /Registered 1 switch and master switch "Notifications Enabled"/);
+});
+
+test('startup: with a broken configuration every cached switch fails a flip instead of reporting success, then recovers', async () => {
+  const { sw, master } = cachedSet();
+  for (const accessory of [sw, master]) {
+    accessory.addService(Service.Switch, accessory.displayName);
+  }
+  sw.addService(Service.ContactSensor, 'Failure', 'failure');
+  const config = (body) => platformConfig({ providers: [TWILIO], actions: [{ providerId: 'twilio-main', channel: 'sms', groups: ['family'], body }] });
+  await start(config(''), [sw, master]);
+  const failsWith = (status) => status === HAPStatus.SERVICE_COMMUNICATION_FAILURE;
+  const sensor = sw.getService(Service.ContactSensor).getCharacteristic(Characteristic.ContactSensorState);
+  for (const accessory of [sw, master]) {
+    const on = accessory.getService(Service.Switch).getCharacteristic(Characteristic.On);
+    await assert.rejects(on.handleSetRequest(true), failsWith, `${accessory.displayName} refuses the flip`);
+    await assert.rejects(on.handleGetRequest(), failsWith, `${accessory.displayName} has no state to show`);
+    assert.equal(on.value, false, 'it never reads as on');
+  }
+  await assert.rejects(sensor.handleGetRequest(), failsWith);
+  assert.equal(master.context.masterOn, false, 'the persisted master switch state stays');
+
+  // The next start with the mistake fixed replaces the handlers.
+  await start(config('hi'), [sw, master]);
+  assert.equal(await sw.getService(Service.Switch).getCharacteristic(Characteristic.On).handleGetRequest(), false);
+  assert.equal(await master.getService(Service.Switch).getCharacteristic(Characteristic.On).handleGetRequest(), false, 'the master switch is still off');
 });

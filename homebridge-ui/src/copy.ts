@@ -134,6 +134,7 @@ export const SMTP_HELP = {
   server: 'Your mail provider\'s outgoing server settings. For example: smtp.fastmail.com, 465, SSL.',
   serverLocked: 'Filled in from the mail provider above. Click Edit to change them.',
   edit: 'Edit',
+  securityNone: 'Your password may be sent unencrypted. Use SSL or STARTTLS unless this is a mail server on your own network that supports neither.',
   username: 'Usually your full email address. For example: you@example.com.',
   password: 'Use an app password, not your login password. Most providers require it.',
   passwordLink: { text: 'Where do I create one?', href: 'https://github.com/arodbuilds/homebridge-notify-switch#app-passwords' } as HelpLink,

@@ -177,3 +177,30 @@ test('flip handler: with debug on the body and the full addresses appear on info
   assert.ok(warn.includes(`[Water Leak Alert] sms via twilio-main to ${PHONE}: failed: rejected ${PHONE}`), text);
   assert.ok(!visible.includes('***'), `nothing is masked when debug is on:\n${visible}`);
 });
+
+test('cooldown: a flip that certainly reached nobody does not hold it; a sent, partly sent or uncertain one does', async () => {
+  const attempts = async (first) => {
+    const logger = fakeLogger();
+    const platform = { Service, Characteristic, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
+    let calls = 0;
+    const send = async (req) => {
+      calls += 1;
+      return req.recipients.map((recipient, i) => ({ recipient, ...first[i] }));
+    };
+    const config = { ...SWITCH, cooldownSeconds: 60, actions: [{ ...SWITCH.actions[0], recipients: [PHONE, '+16785550102'] }] };
+    const accessory = new FakeAccessory(config.name, uuid.generate(config.id));
+    new NotifySwitchAccessory(platform, accessory, config, new Map([['twilio-main', { id: 'twilio-main', type: 'twilio', send }]]));
+    const on = accessory.getService(Service.Switch).getCharacteristic(Characteristic.On);
+    for (let i = 0; i < 2; i += 1) {
+      await on.handleSetRequest(true);
+      await flush(10);
+    }
+    return calls;
+  };
+  const sent = { ok: true, id: 'x' };
+  const failed = { ok: false, error: 'rejected' };
+  assert.equal(await attempts([failed, failed]), 2, 'the second flip tries again');
+  assert.equal(await attempts([sent, sent]), 1);
+  assert.equal(await attempts([sent, failed]), 1, 'someone was reached');
+  assert.equal(await attempts([failed, { ...failed, uncertain: true }]), 1, 'the message may have been sent');
+});

@@ -218,10 +218,11 @@ export class TelegramProvider implements Provider, ProviderDiagnostics {
     }, {
       redact: [this.config.botToken],
       retryAfterFromBody,
+      delivers: true,
     });
 
     if (!outcome.ok) {
-      return { recipient: chatId, ok: false, error: outcome.error };
+      return { recipient: chatId, ok: false, error: outcome.error, uncertain: outcome.uncertain };
     }
 
     const { status, text } = outcome.response;

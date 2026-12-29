@@ -10,7 +10,7 @@ import type {
 } from '../types.js';
 import { PROVIDER_CHANNELS, SMTP_SECURITIES } from '../types.js';
 import { validateBodyForChannel } from './bodyRules.js';
-import { Semaphore, shortMessage, sleep } from './http.js';
+import { isNotConnected, MAY_HAVE_BEEN_SENT, Semaphore, shortMessage, sleep } from './http.js';
 import { autoSubmittedHeaders } from './mailHeaders.js';
 
 /** The part of a nodemailer transport this provider uses. The harness substitutes a fake. */
@@ -37,6 +37,11 @@ interface MailError {
   recipient?: unknown;
   rejected?: unknown;
   rejectedErrors?: unknown;
+  /** The system error code nodemailer replaced with its own, such as ECONNREFUSED. */
+  originalCode?: unknown;
+  syscall?: unknown;
+  /** Which of nodemailer's timeouts fired. */
+  timeoutType?: unknown;
 }
 
 class SmtpTimeoutError extends Error {
@@ -48,7 +53,16 @@ class SmtpTimeoutError extends Error {
 }
 
 /** nodemailer error codes that describe a connection problem rather than a rejected message. */
-const TRANSIENT_CODES = new Set(['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS']);
+const CONNECTION_CODES = new Set(['ECONNECTION', 'ETIMEDOUT', 'ESOCKET', 'EDNS']);
+
+/** nodemailer timeouts that fire before the server has said anything, so no message was handed over. */
+const PRE_SEND_TIMEOUTS = new Set(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT']);
+
+/**
+ * How much later than nodemailer's own timeouts the plugin's timer fires. nodemailer can tell a server that
+ * never answered (safe to try again) from one that went quiet mid-message, so its error gets to come first.
+ */
+const TIMEOUT_GRACE_MS = 500;
 
 /** SMTP reply codes that ask the client to try again later (RFC 5321 section 4.2.3), including rate limits. */
 const TRANSIENT_SMTP_REPLIES = new Set([421, 450, 451, 452]);
@@ -57,8 +71,24 @@ function asMailError(err: unknown): MailError {
   return typeof err === 'object' && err !== null ? (err as MailError) : { message: String(err) };
 }
 
+function isConnectionError(err: MailError): boolean {
+  return typeof err.code === 'string' && CONNECTION_CODES.has(err.code);
+}
+
+/** True for a connection problem that certainly came before the message was handed over. */
+function isBeforeSend(err: MailError): boolean {
+  return err.code === 'EDNS'
+    || (typeof err.timeoutType === 'string' && PRE_SEND_TIMEOUTS.has(err.timeoutType))
+    || isNotConnected({ code: err.originalCode, syscall: err.syscall });
+}
+
+/** True for a connection problem after which the server may still deliver the message (SPEC section 6, rule 2). */
+function isUncertain(err: MailError): boolean {
+  return isConnectionError(err) && typeof err.responseCode !== 'number' && !isBeforeSend(err);
+}
+
 function isTransient(err: MailError): boolean {
-  if (typeof err.code === 'string' && TRANSIENT_CODES.has(err.code)) {
+  if (isConnectionError(err) && isBeforeSend(err)) {
     return true;
   }
   return typeof err.responseCode === 'number' && TRANSIENT_SMTP_REPLIES.has(err.responseCode);
@@ -227,7 +257,7 @@ export class SmtpProvider implements Provider, ProviderDiagnostics {
   private async attempt(recipients: string[], mail: SendMailOptions): Promise<Attempt> {
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
-      timer = setTimeout(() => reject(new SmtpTimeoutError()), PROVIDER_TIMEOUT_MS);
+      timer = setTimeout(() => reject(new SmtpTimeoutError()), PROVIDER_TIMEOUT_MS + TIMEOUT_GRACE_MS);
     });
     try {
       const info = await Promise.race([this.getTransport().sendMail(mail), timeout]);
@@ -284,11 +314,15 @@ export class SmtpProvider implements Provider, ProviderDiagnostics {
     });
   }
 
-  /** A rejected `sendMail`: the message went to nobody. Per-recipient rejections are kept when the server reported them. */
+  /** A rejected `sendMail`: the message went to nobody, or nobody knows (`uncertain`). Per-recipient rejections are kept when the server reported them. */
   private mapError(recipients: string[], err: MailError): Attempt {
     const rejected = this.rejections(err.rejected, err.rejectedErrors);
-    const general = this.describe(err);
-    const results = recipients.map((recipient) => ({ recipient, ok: false, error: rejected.get(recipient.toLowerCase()) ?? general }));
+    const uncertain = isUncertain(err);
+    const general = this.describe(err) + (uncertain ? MAY_HAVE_BEEN_SENT : '');
+    const results = recipients.map((recipient): RecipientResult => {
+      const rejection = rejected.get(recipient.toLowerCase());
+      return rejection ? { recipient, ok: false, error: rejection } : { recipient, ok: false, error: general, uncertain: uncertain || undefined };
+    });
     return { results, transient: isTransient(err) };
   }
 }
