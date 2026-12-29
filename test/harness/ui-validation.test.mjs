@@ -301,3 +301,55 @@ test('test send gating and remove confirmation', async (t) => {
     await browser.close();
   }
 });
+
+test('per-field validation: a click straight from a field lands, and the messages it causes wait for the release', async (t) => {
+  const browser = await launchOrSkip(t);
+  if (!browser) {
+    return;
+  }
+  try {
+    const page = await openSettings(browser, CONFIG, { viewport: { width: 900, height: 1600 } });
+    await page.getByRole('button', { name: 'Add switch', exact: true }).click();
+    const card = page.locator('.card[data-path^="switches"]').last();
+    const path = await card.getAttribute('data-path');
+    const name = card.locator(`[data-path="${path}.name"] input`);
+    const recipientsError = card.locator(`[data-path="${path}.groups"] .invalid-feedback`);
+    const press = async (target) => {
+      await target.scrollIntoViewIfNeeded();
+      const box = await target.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.waitForTimeout(80);
+      assert.equal((await target.boundingBox()).y, box.y, 'nothing moves while the button is down');
+      await page.mouse.up();
+    };
+
+    // The click that was lost: from the name of a new switch to Add email address.
+    await name.click();
+    await page.keyboard.type('Leak Alert');
+    await press(card.getByRole('button', { name: 'Add email address' }));
+    const rows = card.locator('.address-row');
+    await rows.first().waitFor();
+    assert.equal(await rows.count(), 1);
+    assert.equal(await rows.locator('input').evaluate((node) => node === document.activeElement), true, 'the new entry takes focus');
+    await rows.getByRole('button', { name: /Remove/ }).click();
+
+    // A press on plain text shows the message once the mouse is released, not before.
+    await page.getByRole('button', { name: 'Remove switch' }).last().click();
+    await page.locator('.ns-remove-confirm').getByRole('button', { name: 'Remove', exact: true }).click();
+    await page.getByRole('button', { name: 'Add switch', exact: true }).click();
+    await name.click();
+    await page.keyboard.type('Leak Alert');
+    assert.equal(await recipientsError.textContent(), '');
+    await press(card.locator('.card-header'));
+    await page.waitForFunction((selector) => document.querySelector(selector)?.textContent.startsWith('Pick at least one group'),
+      `[data-path="${path}.groups"] .invalid-feedback`);
+
+    // The keyboard is not delayed: Tab out of an emptied name shows its message.
+    await name.fill('');
+    await name.press('Tab');
+    assert.equal(await card.locator(`[data-path="${path}.name"] .invalid-feedback`).textContent(), 'Name is required.');
+  } finally {
+    await browser.close();
+  }
+});

@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.5] - 2026-12-29
+
+Fixes a click that could be lost in the settings page. Nothing changes in the configuration format or in what the plugin sends.
+
+### Fixed
+
+- **Clicking a button straight from a field.** On a new switch, clicking Add email address right after typing the name did nothing the first time: leaving the name showed an error above the button, which moved it before the mouse was released. Messages now wait until the click has landed, on every field of the page (SPEC section 11.2, item 15).
+
+### Changed
+
+- **Dependencies.** `nodemailer` 11.4.0 in the lockfile (11.1.0 in 1.3.4).
+
 ## [1.3.4] - 2026-12-29
 
 Fixes switches that looked like they worked while a configuration mistake kept anything from being sent, and messages that could arrive twice when a server was slow to answer. The configuration format does not change.
@@ -426,7 +438,8 @@ Usability and copy. Runtime behavior does not change.
 - The package is no longer marked private and is published as `0.1.0-beta.1`. The published package contains only `dist`, the built settings UI, `config.schema.json`, `README.md`, `CHANGELOG.md`, `LICENSE`, and `package.json`; the source, tests, specification, and project conventions are excluded.
 - README rewritten as the full user guide: provider setup guides with credential steps and links, recipient groups, switches and actions, HomeKit automations, template variables, cooldown and master switch, failure sensor, `credentialsFile`, child bridge, security notes, and troubleshooting by provider.
 
-[Unreleased]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.4...HEAD
+[Unreleased]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.5...HEAD
+[1.3.5]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.4...v1.3.5
 [1.3.4]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.3...v1.3.4
 [1.3.3]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.2...v1.3.3
 [1.3.2]: https://github.com/arodbuilds/homebridge-notify-switch/compare/v1.3.1...v1.3.2
