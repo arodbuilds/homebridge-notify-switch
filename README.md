@@ -507,7 +507,7 @@ Running this plugin as a [child bridge](https://github.com/homebridge/homebridge
 
 - **Homebridge UI backups contain `config.json`.** A backup archive includes every provider password, API key secret, and bot token you configured inline. Store backups as you would a password file and delete old ones. [`credentialsFile`](#keeping-secrets-out-of-configjson-with-credentialsfile) keeps secrets out of the backup.
 - Twilio accepts API keys only, never the Auth Token, so a leaked key can be revoked without touching the account. SMTP setups should use an app password that you can revoke on its own. A Telegram bot token only controls that bot; revoke it with BotFather's `/revoke`. An ntfy access token can be revoked on its own under the account's access tokens; prefer it over the account password, and remember that a topic name is the only thing protecting a public ntfy topic.
-- Credentials are never written to the log at any level. Phone numbers, email addresses, chat IDs and topic names are partially masked at info level (`+1678***0101`, `a***@example.com`), and message bodies are logged only when `debug` is on. Provider errors are reduced to a code and a short message before logging, and every log line has control characters escaped, so nothing in a configuration value or a provider's reply can forge a log line.
+- Credentials are never written to the log at any level. Phone numbers, email addresses, chat IDs and topic names are partially masked at info level (`+1678***0101`, `a***@example.com`), and message bodies are logged only when `debug` is on. `debug` also shows phone numbers, email addresses and chat IDs in full, but never topic names: without a login, the name is all that protects a topic. Provider errors are reduced to a code and a short message before logging, and every log line has control characters escaped, so nothing in a configuration value or a provider's reply can forge a log line.
 - The settings UI's **Test connection**, **Look up numbers**, **Find people and groups**, and **Test send** use the credentials from the form in memory for that one request and never store, log, or return them. They only connect to the mail host and the ntfy server you configured and to Twilio's and Telegram's APIs.
 - **Download backup** writes the same credentials into the file you download. Treat it like `config.json`. **Download backup without credentials** leaves every secret out; that is the file to share.
 - TLS certificate verification cannot be disabled.
@@ -517,7 +517,7 @@ Running this plugin as a [child bridge](https://github.com/homebridge/homebridge
 
 ## Troubleshooting
 
-Turn on `debug` in the plugin settings to see full addresses, message bodies, retries, and the response codes behind each failure in the Homebridge log. Every send logs one line per recipient and one summary line per switch:
+Turn on `debug` in the plugin settings to see full phone numbers, email addresses and chat IDs, message bodies, retries, and the response codes behind each failure in the Homebridge log. ntfy topic names stay masked. Remove anything private before you share a debug log. Every send logs one line per recipient and one summary line per switch:
 
 ```
 [Water Leak Alert] sms via twilio-main to +1678***0101: sent (SM3f2...)
@@ -608,8 +608,8 @@ Notifications arrive but the phone does not show them: check the app's notificat
 
 If you are stuck, open a [bug report](https://github.com/arodbuilds/homebridge-notify-switch/issues/new?template=bug_report.yml). The form asks for your versions, the area of the plugin, what happened, and the two things below:
 
-1. A **backup without credentials**: in the plugin settings open **Settings > Advanced** and click **Download backup without credentials**. The file holds your whole configuration with every secret replaced by an empty string, so it is safe to share. Remove any phone numbers or addresses you do not want public.
-2. The relevant lines from the Homebridge log: the lines prefixed with the platform name (`[Notify Switch]` unless you renamed it) around the time of the problem, including any that name a field path such as `switches[0].actions[0].body`. Turn on `debug` in the plugin settings first if the failure is about a send; even then the log never contains credentials.
+1. A **backup without credentials**: in the plugin settings open **Settings > Advanced** and click **Download backup without credentials**. The file holds your whole configuration with every secret replaced by an empty string, so it is safe to share. Remove any phone numbers or addresses you do not want public, and any ntfy topic name: anyone who knows the name of a topic without a login can read it and post to it.
+2. The relevant lines from the Homebridge log: the lines prefixed with the platform name (`[Notify Switch]` unless you renamed it) around the time of the problem, including any that name a field path such as `switches[0].actions[0].body`. Turn on `debug` in the plugin settings first if the failure is about a send; even then the log never contains credentials or full ntfy topic names, but it does show message bodies, phone numbers, email addresses and chat IDs, so remove what you do not want public. Logs from 1.3.5 and earlier can also show full topic names.
 
 Say which Homebridge, Node.js and plugin versions you run (the settings page footer shows the plugin version) and what you expected to happen.
 
