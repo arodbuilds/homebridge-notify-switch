@@ -264,6 +264,10 @@ export function renderSettings(app: App, container: HTMLElement): void {
   container.appendChild(checkboxField('Debug logging', c.debug, (value) => {
     c.debug = value;
     app.changed();
-  }, { path: 'debug', help: 'Verbose logging, including message bodies and full recipient addresses. Credentials are never logged, even with this on.' }));
+  }, {
+    path: 'debug',
+    help: 'Verbose logging, including message bodies and full phone numbers, email addresses and chat IDs. '
+      + 'Credentials and full ntfy topic names are never logged, even with this on. Remove anything private before you share a log.',
+  }));
   container.appendChild(advancedPanel(app));
 }
