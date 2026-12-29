@@ -4,12 +4,14 @@ import { test } from 'node:test';
 import { Characteristic, Service, uuid } from '@homebridge/hap-nodejs';
 
 import { maskAddress } from '../../dist/logging.js';
+import { NtfyProvider } from '../../dist/providers/ntfy.js';
 import { NotifySwitchAccessory } from '../../dist/switchAccessory.js';
-import { fakeLogger, flush } from './helpers.mjs';
+import { validateConfig } from '../../dist/validation.js';
+import { fakeLogger, flush, installFetch, NTFY, platformConfig } from './helpers.mjs';
 
 /**
  * Logging rules (SPEC section 8): addresses are partially masked at info level and shown in full only
- * with `debug` on; message bodies never reach an info line unless `debug` is on.
+ * with `debug` on, except ntfy topics, which are always masked; message bodies never reach an info line unless `debug` is on.
  */
 
 test('maskAddress: phone numbers keep the country code and the last four digits', () => {
@@ -176,6 +178,47 @@ test('flip handler: with debug on the body and the full addresses appear on info
   assert.ok(info.includes(`[Water Leak Alert] telegram via telegram-home to ${CHAT}: sent (msg-1-1)`), text);
   assert.ok(warn.includes(`[Water Leak Alert] sms via twilio-main to ${PHONE}: failed: rejected ${PHONE}`), text);
   assert.ok(!visible.includes('***'), `nothing is masked when debug is on:\n${visible}`);
+});
+
+test('ntfy topics stay masked with debug on: in the send line, the failure line, the error text and the provider debug line', async () => {
+  const topics = ['home-alerts-x7q2', 'garage-k93p'];
+  const logger = fakeLogger(true);
+  const fetch = installFetch((call) => (call.url.endsWith(topics[0])
+    ? { status: 200, body: JSON.stringify({ id: 'abc123' }) }
+    : { status: 403, body: JSON.stringify({ code: 40301, http: 403, error: 'forbidden' }) }));
+  try {
+    const platform = { Service, Characteristic, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
+    const config = { ...SWITCH, actions: [{ index: 0, providerId: NTFY.id, channel: 'ntfy', recipients: topics, body: BODY_MARKER }] };
+    const accessory = new FakeAccessory(SWITCH.name, uuid.generate(SWITCH.id));
+    new NotifySwitchAccessory(platform, accessory, config, new Map([[NTFY.id, new NtfyProvider(NTFY, logger.log)]]));
+    await accessory.getService(Service.Switch).getCharacteristic(Characteristic.On).handleSetRequest(true);
+    for (let i = 0; i < 50 && !/messages? sent/.test(logger.text()); i += 1) {
+      await flush();
+    }
+  } finally {
+    fetch.restore();
+  }
+  const text = logger.text();
+  for (const topic of topics) {
+    assert.ok(!text.includes(topic), `full topic ${topic} appears in the log:\n${text}`);
+  }
+  assert.ok(text.includes(`ntfy via ${NTFY.id} to ho***q2: sent (abc123)`), text);
+  assert.ok(text.includes('message accepted for topic ho***q2'), text);
+  assert.ok(text.includes(`ntfy via ${NTFY.id} to ga***3p: failed: ntfy rejected the credentials for topic ga***3p (HTTP 403)`), text);
+  assert.ok(text.includes(BODY_MARKER), 'the body is still logged with debug on');
+});
+
+test('ntfy topics are masked in startup validation messages: a duplicate and a mistyped one', async () => {
+  const config = platformConfig({
+    providers: [NTFY],
+    groups: [{ id: 'family', name: 'Family', ntfy: ['home-alerts-x7q2', 'home-alerts-x7q2', 'garage k93p'] }],
+    actions: [{ channel: 'ntfy', providerId: NTFY.id, groups: ['family'], body: 'hi' }],
+  });
+  const { issues } = await validateConfig(config, fakeLogger().log);
+  const text = issues.map((issue) => `${issue.path}: ${issue.message}`).join('\n');
+  assert.ok(text.includes('groups[0].ntfy[1]: duplicate entry "ho***q2" ignored'), text);
+  assert.ok(text.includes('groups[0].ntfy[2]: "ga***3p" is not an ntfy topic name'), text);
+  assert.ok(!text.includes('home-alerts-x7q2') && !text.includes('garage k93p'), text);
 });
 
 test('cooldown: a flip that certainly reached nobody does not hold it; a sent, partly sent or uncertain one does', async () => {
