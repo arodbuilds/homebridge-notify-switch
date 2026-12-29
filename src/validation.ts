@@ -2,6 +2,7 @@ import { DIAL_CODES, normalizePhone } from './countries.js';
 import type { PluginLogger } from './logging.js';
 import {
   COUNTRY_PATTERN, DISPLAY_NAME_PATTERN, EMAIL_PATTERN, HAP_NAME_MAX_LENGTH, HAP_NAME_PATTERN, NTFY_MAX_TAGS, NTFY_TAG_PATTERN, NTFY_TOPIC_PATTERN,
+  PLAIN_EMAIL_PATTERN,
   SLUG_PATTERN, TELEGRAM_CHAT_ID_PATTERN, UUID_PATTERN,
 } from './patterns.js';
 import { CHANNEL_ACTION_LABEL, CHANNEL_ADDRESS_NOUN, uncoveredChannels } from './coverage.js';
@@ -183,6 +184,9 @@ function readEmailIdentity(c: Collector, obj: Raw, key: string, path: string): E
   if (!address) {
     return undefined;
   }
+  if (EMAIL_PATTERN.test(address) && !PLAIN_EMAIL_PATTERN.test(address)) {
+    c.warn(`${path}.${key}.address`, `${quoteValue(address)} is not a valid email address; email from this provider may fail`);
+  }
   const name = readString(c, value, 'name', `${path}.${key}`);
   return { address, name: name ? stripLineBreaks(name) : undefined };
 }
@@ -280,6 +284,12 @@ function normalizeAddressList(c: Collector, values: string[], path: string, chan
   case 'sms':
     return normalizePhoneList(c, values, path, defaultCountry);
   case 'email':
+    values.forEach((value, i) => {
+      // A warning, so an address saved before 1.3.4 does not stop every switch; `sendAction` skips it.
+      if (EMAIL_PATTERN.test(value) && !PLAIN_EMAIL_PATTERN.test(value)) {
+        c.warn(`${path}[${i}]`, `${quoteValue(value)} is not a valid email address; nothing will be sent to it`);
+      }
+    });
     return checkList(c, values, path, EMAIL_PATTERN, 'a valid email address');
   case 'telegram':
     return checkList(c, values, path, TELEGRAM_CHAT_ID_PATTERN, 'a Telegram chat id (digits only, negative for group chats)');

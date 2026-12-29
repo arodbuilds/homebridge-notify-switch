@@ -16,6 +16,8 @@ Fixes switches that looked like they worked while a configuration mistake kept a
 - **A slow server no longer causes duplicate messages.** When a server took longer than 10 seconds to answer, or dropped the connection after it was made, the plugin sent the message again although the first one may have been delivered. It now reports "the message may have been sent" and does not repeat it, on every channel. Errors from before a connection was made, rate limits and 5xx answers are still retried once (SPEC section 6, rule 2).
 - **A flip that reached nobody no longer holds the cooldown.** When every send of a flip fails, the next trigger can try again. A send that may have been delivered still holds it (SPEC section 5.4, item 4).
 
+- **An email typo can no longer reach the wrong person.** An address such as `a,b@example.com` was accepted, and the email went to `b@example.com`. The settings page now flags addresses with commas, semicolons, colons, brackets, quotes or backslashes, a dot at the start, or two dots in a row in the domain. An address like that saved earlier is logged as a warning at startup and skipped when sending; everyone else still gets the message (SPEC section 5.3, item 4, and section 6, rule 6).
+
 ### Added
 
 - **Warning for SMTP without encryption.** With Security set to None, the provider card and the startup log say that the password may be sent unencrypted. The setting still works (SPEC section 5.2).

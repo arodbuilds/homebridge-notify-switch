@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
+import { PLAIN_EMAIL_PATTERN } from '../../dist/patterns.js';
+import { sendAction } from '../../dist/send.js';
 import { validateConfig } from '../../dist/validation.js';
 import { fakeLogger, NTFY, platformConfig, SMTP, storageDir, TELEGRAM, TWILIO } from './helpers.mjs';
 
@@ -289,4 +291,47 @@ test('validation: an SMTP provider with security none starts with a warning abou
     + 'unless this is a mail server on your own network that supports neither']);
   assert.deepEqual(warnings(await run('ssl')), []);
   assert.deepEqual(warnings(await run('starttls')), []);
+});
+
+const PLAIN = ['a@example.com', 'first.last+tag@sub.example.co.uk', 'o\'brien@example.com', 'jos\u00e9@ex\u00e4mple.com', 'a/b=c@example.com'];
+const NOT_PLAIN = ['a,b@example.com', 'a;b@example.com', 'a:b@example.com', 'a<b@example.com', '<a@example.com>', '"a"@example.com', '(x)a@example.com',
+  'a\\b@example.com', 'a@[192.0.2.1]', '.a@example.com', 'a@b..com', 'a@.example.com'];
+
+test('email rule: ordinary addresses pass and anything a mail library could read as another address does not', () => {
+  for (const address of PLAIN) {
+    assert.ok(PLAIN_EMAIL_PATTERN.test(address), address);
+  }
+  for (const address of [...NOT_PLAIN, 'bad', 'a@b@example.com', 'a b@example.com']) {
+    assert.ok(!PLAIN_EMAIL_PATTERN.test(address), address);
+  }
+});
+
+test('validation: a stored address that breaks the email rule warns and does not stop the switches', async () => {
+  const result = await validateConfig(platformConfig({
+    providers: [{ ...SMTP, from: { address: 'x;y@example.com' } }],
+    groups: [{ id: 'family', name: 'Family', email: ['a@example.com', 'a,b@example.com'] }],
+    actions: [{ ...SMTP_ACTION, recipients: ['c@b..com'] }],
+  }), fakeLogger().log);
+  assert.deepEqual(errors(result), []);
+  assert.deepEqual(warnings(result), [
+    'providers[0].from.address: "x;y@example.com" is not a valid email address; email from this provider may fail',
+    'groups[0].email[1]: "a,b@example.com" is not a valid email address; nothing will be sent to it',
+    'switches[0].actions[0].recipients[0]: "c@b..com" is not a valid email address; nothing will be sent to it',
+  ]);
+});
+
+test('sendAction: an email recipient that breaks the rule is never handed to the provider; the others are sent', async () => {
+  const seen = [];
+  const provider = { send: async (req) => {
+    seen.push(req.recipients);
+    return req.recipients.map((recipient) => ({ recipient, ok: true, id: 'x' }));
+  } };
+  const send = (channel, recipients) => sendAction({ index: 0, providerId: 'p', channel, recipients, body: 'hi' }, provider, { body: 'hi' });
+  const refused = (recipient) => ({ recipient, ok: false, error: 'not a valid email address, so nothing was sent to it' });
+  assert.deepEqual(await send('email', ['a,b@example.com', 'c@example.com']), [refused('a,b@example.com'), { recipient: 'c@example.com', ok: true, id: 'x' }]);
+  assert.deepEqual(seen, [['c@example.com']]);
+  assert.deepEqual(await send('email', ['a,b@example.com']), [refused('a,b@example.com')]);
+  assert.equal(seen.length, 1, 'with nobody left the provider is not called');
+  await send('sms', ['+16785550101']);
+  assert.deepEqual(seen[1], ['+16785550101'], 'other channels are not checked');
 });

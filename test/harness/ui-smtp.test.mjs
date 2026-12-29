@@ -189,3 +189,39 @@ test('smtp security: None shows the unencrypted password warning without blockin
     await browser.close();
   }
 });
+
+test('email addresses: group, extra recipient and From fields flag an address that could be read as another one', async (t) => {
+  const browser = await launchOrSkip(t);
+  if (!browser) {
+    return;
+  }
+  try {
+    const page = await openSettings(browser, {
+      ...CONFIG, switches: [{ ...CONFIG.switches[0], actions: [{ ...CONFIG.switches[0].actions[0], recipients: ['c@example.com'] }] }],
+    });
+    const fields = {
+      '.address-row[data-path="groups[0].email[0]"]': 'Email "a,b@example.com" is not a valid email address.',
+      '[data-path="providers[0].from.address"]': 'From address is not a valid email address.',
+    };
+    for (const [selector, message] of Object.entries(fields)) {
+      const field = page.locator(selector);
+      const input = field.locator('input');
+      const before = await input.inputValue();
+      await input.fill('a,b@example.com');
+      await input.blur();
+      assert.equal(await field.locator('.invalid-feedback').textContent(), message);
+      await page.waitForFunction(() => window.__hb.save.at(-1) === false);
+      await input.fill(before);
+      await input.blur();
+      await page.waitForFunction(() => window.__hb.save.at(-1) === true);
+    }
+    // Extra recipients share the address list; a stored one that breaks the rule is listed as soon as the page opens.
+    const stored = await openSettings(browser, {
+      ...CONFIG, switches: [{ ...CONFIG.switches[0], actions: [{ ...CONFIG.switches[0].actions[0], recipients: ['c@b..com'] }] }],
+    });
+    await stored.waitForFunction(() => window.__hb.save.at(-1) === false);
+    assert.match(await stored.locator('.issues').textContent(), /"c@b\.\.com" is not a valid email address\./);
+  } finally {
+    await browser.close();
+  }
+});
