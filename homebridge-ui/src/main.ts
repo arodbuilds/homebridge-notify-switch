@@ -97,6 +97,10 @@ class Page implements App {
   /** True once the user has changed something on this page; only then is a draft written (SPEC section 11.2, item 23). */
   private dirty = false;
 
+  /** True from a mouse press until its release; a validation pass asked for in between waits in `revalidateWaiting`. */
+  private pressed = false;
+  private revalidateWaiting = false;
+
   constructor(public config: UiConfig, private readonly root: HTMLElement, pendingDraft?: Draft, public legacy?: LegacyConfig) {
     this.providersEmpty = config.providers.length === 0;
     this.loadedBlock = exportConfig(config);
@@ -141,6 +145,8 @@ class Page implements App {
     // The footer is the last element of the page (SPEC section 11.2, item 20).
     root.appendChild(renderFooter());
 
+    this.watchPress();
+
     // Touched state per field (SPEC section 11.2, item 15): leaving a control, or changing a select, checkbox
     // or radio, touches the field wrapper the control sits in. Typing alone does not.
     root.addEventListener('focusout', (event) => {
@@ -153,6 +159,39 @@ class Page implements App {
         this.touchControl(event.target);
       }
     });
+  }
+
+  /**
+   * Pressing the mouse on a button takes focus from the field being edited before the click lands. Messages drawn at
+   * that moment move the page under the pointer, the release happens somewhere else and the browser reports no
+   * click. So a validation pass asked for during a press runs after the release, once the click has been handled
+   * (SPEC section 11.2, item 15).
+   */
+  private watchPress(): void {
+    const release = (): void => {
+      if (!this.pressed) {
+        return;
+      }
+      this.pressed = false;
+      // The click follows the release in the same task, so a timer runs after it.
+      window.setTimeout(() => {
+        if (this.revalidateWaiting && !this.pressed) {
+          this.revalidate();
+        }
+      }, 0);
+    };
+    document.addEventListener('mousedown', () => {
+      this.pressed = true;
+    }, true);
+    document.addEventListener('mouseup', release, true);
+    // A drag ends without a mouseup, and a release outside the window may never be reported.
+    document.addEventListener('dragend', release, true);
+    document.addEventListener('mousemove', (event) => {
+      if (event.buttons === 0) {
+        release();
+      }
+    }, true);
+    window.addEventListener('blur', release);
   }
 
   setOtherBlocks(blocks: Array<Record<string, unknown>>): void {
@@ -567,6 +606,11 @@ class Page implements App {
   }
 
   private revalidate(): void {
+    if (this.pressed) {
+      this.revalidateWaiting = true;
+      return;
+    }
+    this.revalidateWaiting = false;
     if (this.legacy) {
       // The stored configuration is not represented, so there is nothing to validate; Save stays disabled until Reset (SPEC section 11.2, item 26).
       this.issuesBox.hidden = true;

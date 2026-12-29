@@ -148,7 +148,7 @@ Field types the sections below use, all on this anatomy:
 - Optional trailing help link (`linkText`) renders in the link colour at the end of the caption.
 
 **F2 Validate on blur, never on keystroke** (invariant)
-A field validates when it loses focus (or when a select, checkbox or radio changes) and is marked only after the user has touched it. A newly added card holds its errors back until a field inside it is touched.
+A field validates when it loses focus (or when a select, checkbox or radio changes) and is marked only after the user has touched it. A newly added card holds its errors back until a field inside it is touched. A pass caused by a mouse press waits for the release, so a message never moves a button from under the pointer (from 1.3.5).
 Status: implemented.
 
 **F3 Both outcomes are shown** (invariant)
