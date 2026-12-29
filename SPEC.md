@@ -32,12 +32,11 @@ A Homebridge dynamic platform plugin that exposes HomeKit switches. Each switch 
 
 Planned, in no particular order and with no dates; each arrives in its own minor release once its design is settled:
 
-1. iMessage for Homebridge hosts running on a Mac, sent through the Messages app on that Mac (1.4.0).
-2. Twilio voice: a call that reads the message aloud.
-3. WhatsApp through Twilio, using one approved utility template with the message body as its variable, so no per-message template approval is needed.
-4. Telnyx SMS as a second SMS provider.
-5. Discord and Slack incoming webhooks as channels.
-6. Matter exposure of the switches once Homebridge's Matter support is stable.
+1. Twilio voice: a call that reads the message aloud.
+2. WhatsApp through Twilio, using one approved utility template with the message body as its variable, so no per-message template approval is needed.
+3. Telnyx SMS as a second SMS provider.
+4. Discord and Slack incoming webhooks as channels.
+5. Matter exposure of the switches once Homebridge's Matter support is stable.
 
 ## 3. Terminology
 

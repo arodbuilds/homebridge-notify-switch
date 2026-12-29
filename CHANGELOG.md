@@ -23,11 +23,13 @@ Fixes switches that looked like they worked while a configuration mistake kept a
 ### Changed
 
 - **README badge.** The Verified by Homebridge badge is replaced by the Certified by Homebridge one, which follows the plugin's current status.
-- **Dependencies.** Updated since 1.3.3: the runtime dependencies `nodemailer` 10.6.3 and `@homebridge/plugin-ui-utils` 2.3.1, and the development dependencies `@types/node` 26.6.11, `bootstrap` 5.3.9, `eslint` 10.16.0, `homebridge` 2.5.1, `libphonenumber-js` 1.13.17, `playwright-core` 1.65.2, `rimraf` 6.1.4 and `typescript-eslint` 8.74.0. `cross-spawn` 7.1.2, `glob` 14.0.9 and `minimatch` 11 in the lockfile close the open Dependabot alerts; all three are development dependencies and are not in the published package.
+- **nodemailer 11.** The email library moves from 10.2.0 to 11.1.0. It refuses malformed addresses it used to repair, such as `a,b@example.com` as a from address or `a@b..com` anywhere, and the failure is logged. Ordinary addresses, names, BCC and accented characters behave as before.
+- **Dependencies.** Updated since 1.3.3: the runtime dependency `@homebridge/plugin-ui-utils` 2.3.1, and the development dependencies `@types/node` 26.6.12, `bootstrap` 5.3.9, `eslint` 10.17.0, `homebridge` 2.6.0, `libphonenumber-js` 1.13.19, `playwright-core` 1.66.1, `rimraf` 6.1.6 and `typescript-eslint` 8.77.0. `cross-spawn` 7.1.2, `glob` 15.0.10 and `minimatch` 11.0.22 in the lockfile close the Dependabot alerts that were open; all three are development dependencies and are not in the published package.
 - **Node types named in `tsconfig.json`.** `types` lists `node`, so the build no longer depends on another package pulling the Node type definitions in.
 
 ### Removed
 
+- **iMessage from the roadmap.** It is no longer planned (SPEC section 2).
 - **`nodemon` and the `watch` script.** `nodemon` held the lockfile on a `minimatch` version with open advisories. `CONTRIBUTING.md` gives the commands that start the development instance without it.
 
 ## [1.3.3] - 2026-10-28
