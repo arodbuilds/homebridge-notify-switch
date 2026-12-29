@@ -184,7 +184,8 @@ export class NotifySwitchAccessory {
       if (result.ok) {
         log.info(`${this.label} ${where} to ${to}: sent${result.id ? ` (${result.id})` : ''}`);
       } else {
-        const error = log.debugEnabled ? result.error : (result.error ?? '').split(result.recipient).join(to);
+        // The error can name the recipient; show it the way `address()` does.
+        const error = (result.error ?? '').split(result.recipient).join(to);
         log.warn(`${this.label} ${where} to ${to}: failed: ${error || 'unknown error'}`);
       }
     }

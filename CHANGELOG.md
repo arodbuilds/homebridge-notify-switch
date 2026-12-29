@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.6] - 2026-12-29
+
+Keeps ntfy topic names out of the Homebridge log. Nothing changes in the configuration format or in what the plugin sends.
+
+### Security
+
+- **ntfy topic names are masked in every log line.** With Debug logging on, the log showed the full topic name, and a duplicate or mistyped topic was named in full at startup even with it off. Without a login, the name is all that protects a topic, so anyone who saw it in a shared log could read the messages and send false ones. If you have shared a log that names your topic, switch to a new topic name (SPEC section 8, item 1).
+
+### Changed
+
+- **Advice on sharing logs.** The Debug logging help, the README and the bug report form say what to remove before you share a log or a backup.
+
 ## [1.3.5] - 2026-12-29
 
 Fixes a click that could be lost in the settings page. Nothing changes in the configuration format or in what the plugin sends.

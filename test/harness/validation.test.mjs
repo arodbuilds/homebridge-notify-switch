@@ -66,7 +66,7 @@ test('validation: an ntfy action carries its title, priority and tags; subject i
     'providers[0].username: is required when auth is basic',
     'providers[0].password: is required when auth is basic',
     'providers[1].token: is required when auth is token',
-    'groups[0].ntfy[0]: "bad topic!" is not an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)',
+    'groups[0].ntfy[0]: "ba***c!" is not an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)',
     'switches[0].actions[0].priority: must be one of min, low, default, high, urgent',
     'switches[0].actions[0].tags[1]: "not ok" is not a tag; use letters, digits, dashes, underscores and plus signs, up to 32 characters',
     'switches[0].actions[0]: no recipients resolve for ntfy; add a group with ntfy addresses or list recipients directly',

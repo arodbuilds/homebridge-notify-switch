@@ -72,8 +72,11 @@ export class PluginLogger {
     }
   }
 
-  /** Address as it should appear in an info-level log line: full when debug is on, masked otherwise. */
+  /**
+   * Address as it should appear in a log line: full when debug is on, masked otherwise. An ntfy topic is
+   * masked in debug mode too: without a login its name is all that protects it, and logs get shared.
+   */
   address(address: string, channel: Channel): string {
-    return this.debugEnabled ? address : maskAddress(address, channel);
+    return this.debugEnabled && channel !== 'ntfy' ? address : maskAddress(address, channel);
   }
 }

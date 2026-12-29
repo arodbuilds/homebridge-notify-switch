@@ -1,4 +1,5 @@
 import { DIAL_CODES, normalizePhone } from './countries.js';
+import { maskAddress } from './logging.js';
 import type { PluginLogger } from './logging.js';
 import {
   COUNTRY_PATTERN, DISPLAY_NAME_PATTERN, EMAIL_PATTERN, HAP_NAME_MAX_LENGTH, HAP_NAME_PATTERN, NTFY_MAX_TAGS, NTFY_TAG_PATTERN, NTFY_TOPIC_PATTERN,
@@ -263,15 +264,18 @@ function normalizePhoneList(c: Collector, values: string[], path: string, defaul
   return out;
 }
 
-function checkList(c: Collector, values: string[], path: string, pattern: RegExp, describe: string): string[] {
+/** `show` is how a value appears in a message, which ends up in the Homebridge log. */
+function checkList(
+  c: Collector, values: string[], path: string, pattern: RegExp, describe: string, show: (value: string) => string = quoteValue,
+): string[] {
   const out: string[] = [];
   values.forEach((value, i) => {
     if (!pattern.test(value)) {
-      c.error(`${path}[${i}]`, `${quoteValue(value)} is not ${describe}`);
+      c.error(`${path}[${i}]`, `${show(value)} is not ${describe}`);
       return;
     }
     if (out.includes(value)) {
-      c.warn(`${path}[${i}]`, `duplicate entry ${quoteValue(value)} ignored`);
+      c.warn(`${path}[${i}]`, `duplicate entry ${show(value)} ignored`);
       return;
     }
     out.push(value);
@@ -294,7 +298,11 @@ function normalizeAddressList(c: Collector, values: string[], path: string, chan
   case 'telegram':
     return checkList(c, values, path, TELEGRAM_CHAT_ID_PATTERN, 'a Telegram chat id (digits only, negative for group chats)');
   case 'ntfy':
-    return checkList(c, values, path, NTFY_TOPIC_PATTERN, 'an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)');
+    // Masked, because a topic name lets anyone read the topic; the path says which entry it is.
+    return checkList(
+      c, values, path, NTFY_TOPIC_PATTERN, 'an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)',
+      (value) => quoteValue(maskAddress(value, 'ntfy')),
+    );
   }
 }
 
