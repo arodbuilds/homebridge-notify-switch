@@ -148,6 +148,11 @@ function readEnum<T extends string>(c: Collector, obj: Raw, key: string, path: s
   return value as T;
 }
 
+/** An address in a message, masked, since messages end up in the Homebridge log. The path says which entry it is. */
+function showAddress(value: string, channel: Channel): string {
+  return quoteValue(maskAddress(value, channel));
+}
+
 /** A list of strings, blank entries dropped, cut to `max` entries with an error past that (SPEC section 12, item 12). */
 function readStringArray(c: Collector, obj: Raw, key: string, path: string, max = MAX_LIST_ENTRIES): string[] {
   const value = obj[key];
@@ -186,7 +191,7 @@ function readEmailIdentity(c: Collector, obj: Raw, key: string, path: string): E
     return undefined;
   }
   if (EMAIL_PATTERN.test(address) && !PLAIN_EMAIL_PATTERN.test(address)) {
-    c.warn(`${path}.${key}.address`, `${quoteValue(address)} is not a valid email address; email from this provider may fail`);
+    c.warn(`${path}.${key}.address`, `${showAddress(address, 'email')} is not a valid email address; email from this provider may fail`);
   }
   const name = readString(c, value, 'name', `${path}.${key}`);
   return { address, name: name ? stripLineBreaks(name) : undefined };
@@ -249,14 +254,14 @@ function normalizePhoneList(c: Collector, values: string[], path: string, defaul
   values.forEach((value, i) => {
     const normalized = normalizePhone(value, defaultCountry);
     if (!normalized.value) {
-      c.error(`${path}[${i}]`, `${quoteValue(value)} is not a valid phone number; use E.164 such as +16785550100`);
+      c.error(`${path}[${i}]`, `${showAddress(value, 'sms')} is not a valid phone number; use E.164 such as +16785550100`);
       return;
     }
     if (normalized.changed) {
-      c.notice(`${path}[${i}]: normalized ${quoteValue(value)} to "${normalized.value}" using defaultCountry ${defaultCountry}`);
+      c.notice(`${path}[${i}]: normalized ${showAddress(value, 'sms')} to ${showAddress(normalized.value, 'sms')} using defaultCountry ${defaultCountry}`);
     }
     if (out.includes(normalized.value)) {
-      c.warn(`${path}[${i}]`, `duplicate entry "${normalized.value}" ignored`);
+      c.warn(`${path}[${i}]`, `duplicate entry ${showAddress(normalized.value, 'sms')} ignored`);
       return;
     }
     out.push(normalized.value);
@@ -264,18 +269,17 @@ function normalizePhoneList(c: Collector, values: string[], path: string, defaul
   return out;
 }
 
-/** `show` is how a value appears in a message, which ends up in the Homebridge log. */
 function checkList(
-  c: Collector, values: string[], path: string, pattern: RegExp, describe: string, show: (value: string) => string = quoteValue,
+  c: Collector, values: string[], path: string, pattern: RegExp, describe: string, channel: Channel,
 ): string[] {
   const out: string[] = [];
   values.forEach((value, i) => {
     if (!pattern.test(value)) {
-      c.error(`${path}[${i}]`, `${show(value)} is not ${describe}`);
+      c.error(`${path}[${i}]`, `${showAddress(value, channel)} is not ${describe}`);
       return;
     }
     if (out.includes(value)) {
-      c.warn(`${path}[${i}]`, `duplicate entry ${show(value)} ignored`);
+      c.warn(`${path}[${i}]`, `duplicate entry ${showAddress(value, channel)} ignored`);
       return;
     }
     out.push(value);
@@ -291,17 +295,15 @@ function normalizeAddressList(c: Collector, values: string[], path: string, chan
     values.forEach((value, i) => {
       // A warning, so an address saved before 1.3.4 does not stop every switch; `sendAction` skips it.
       if (EMAIL_PATTERN.test(value) && !PLAIN_EMAIL_PATTERN.test(value)) {
-        c.warn(`${path}[${i}]`, `${quoteValue(value)} is not a valid email address; nothing will be sent to it`);
+        c.warn(`${path}[${i}]`, `${showAddress(value, channel)} is not a valid email address; nothing will be sent to it`);
       }
     });
-    return checkList(c, values, path, EMAIL_PATTERN, 'a valid email address');
+    return checkList(c, values, path, EMAIL_PATTERN, 'a valid email address', channel);
   case 'telegram':
-    return checkList(c, values, path, TELEGRAM_CHAT_ID_PATTERN, 'a Telegram chat id (digits only, negative for group chats)');
+    return checkList(c, values, path, TELEGRAM_CHAT_ID_PATTERN, 'a Telegram chat id (digits only, negative for group chats)', channel);
   case 'ntfy':
-    // Masked, because a topic name lets anyone read the topic; the path says which entry it is.
     return checkList(
-      c, values, path, NTFY_TOPIC_PATTERN, 'an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)',
-      (value) => quoteValue(maskAddress(value, 'ntfy')),
+      c, values, path, NTFY_TOPIC_PATTERN, 'an ntfy topic name (letters, digits, dashes and underscores, up to 64 characters)', channel,
     );
   }
 }
@@ -572,10 +574,11 @@ function resolveSmsSender(c: Collector, action: ActionConfig, provider: TwilioPr
       return { sender: action.sender, ok: true };
     }
     if (senders.length === 1) {
-      c.warn(`${path}.sender`, `${quoteValue(action.sender)} is not in provider "${provider.id}" smsSenders; using its only sender ${senders[0]}`);
+      const used = showAddress(senders[0], 'sms');
+      c.warn(`${path}.sender`, `${showAddress(action.sender, 'sms')} is not in provider "${provider.id}" smsSenders; using its only sender ${used}`);
       return { sender: senders[0], ok: true };
     }
-    c.error(`${path}.sender`, `${quoteValue(action.sender)} is not one of provider "${provider.id}" smsSenders`);
+    c.error(`${path}.sender`, `${showAddress(action.sender, 'sms')} is not one of provider "${provider.id}" smsSenders`);
     return { ok: false };
   }
   if (senders.length === 1) {

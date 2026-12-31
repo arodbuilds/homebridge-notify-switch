@@ -14,6 +14,12 @@ export const PLUGIN_NAME = 'homebridge-notify-switch';
 /** Seconds the switch stays on before the plugin flips it back off (SPEC section 7, step 8). */
 export const SWITCH_RESET_DELAY_MS = 1000;
 
+/**
+ * How long a flip waits for its result before it is answered (SPEC section 7, step 1). Below the 3 seconds after which
+ * Homebridge reports a plugin as slow to respond.
+ */
+export const FLIP_ANSWER_WAIT_MS = 2500;
+
 /** Per-provider request timeout (SPEC section 6, rule 2). */
 export const PROVIDER_TIMEOUT_MS = 10000;
 
