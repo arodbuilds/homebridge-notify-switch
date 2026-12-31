@@ -249,7 +249,8 @@ export class SmtpProvider implements Provider, ProviderDiagnostics {
     if (!first.transient) {
       return first.results;
     }
-    this.log.debug(`smtp ${this.id}: retrying after ${PROVIDER_RETRY_BACKOFF_MS / 1000}s: ${first.results[0]?.error ?? 'transient failure'}`);
+    const reason = this.log.maskIn(first.results[0]?.error ?? 'transient failure', req.recipients, 'email');
+    this.log.debug(`smtp ${this.id}: retrying after ${PROVIDER_RETRY_BACKOFF_MS / 1000}s: ${reason}`);
     await sleep(PROVIDER_RETRY_BACKOFF_MS);
     return (await this.attempt(req.recipients, mail)).results;
   }
