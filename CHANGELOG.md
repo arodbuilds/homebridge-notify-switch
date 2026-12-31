@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.3.7] - 2026-12-31
+
+A failed send no longer looks like a success in the Home app, and the log no longer shows message text or full addresses. Nothing changes in the configuration format or in what the plugin sends.
+
+### Fixed
+
+- **A flip that reached nobody now fails in the Home app.** The switch used to report success whatever happened, so without the failure sensor a failed alert looked sent. When every send failed and that is known within 2.5 seconds, the Home app now shows an error. A slower failure, or a message that reached only some people, still shows in the log and on the failure sensor (SPEC section 7, step 1).
+
+### Security
+
+- **Debug logging no longer shows message text or full addresses.** Phone numbers, email addresses and chat IDs are masked in every line, in startup messages about a mistyped or duplicate entry too, which showed them even with Debug logging off. Instead of the message text the log gives its length. If you have shared a debug log from an earlier version, check what it shows (SPEC section 8, items 1 and 4).
+
+### Changed
+
+- **The switch turns itself off one second after the send was answered**, so it can stay on up to 3.5 seconds when a server is slow.
+- **Homebridge's own plugin checks run on GitHub** on every push.
+
 ## [1.3.6] - 2026-12-29
 
 Keeps ntfy topic names out of the Homebridge log. Nothing changes in the configuration format or in what the plugin sends.

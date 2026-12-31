@@ -94,7 +94,7 @@
         "title": "Debug logging",
         "type": "boolean",
         "default": false,
-        "description": "Verbose logging, including message bodies and full phone numbers, email addresses and chat IDs. Credentials and full ntfy topic names are never logged, even with this on. Remove anything private before you share a log."
+        "description": "Verbose logging, including the response behind each failure. Credentials, message text and full addresses are never logged, even with this on."
       },
       "providers": {
         "title": "Providers",
