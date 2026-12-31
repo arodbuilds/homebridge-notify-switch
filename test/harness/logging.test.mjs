@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { Characteristic, Service, uuid } from '@homebridge/hap-nodejs';
+import { Characteristic, HapStatusError, HAPStatus, Service, uuid } from '@homebridge/hap-nodejs';
 
 import { maskAddress } from '../../dist/logging.js';
 import { NtfyProvider } from '../../dist/providers/ntfy.js';
@@ -10,8 +10,8 @@ import { validateConfig } from '../../dist/validation.js';
 import { fakeLogger, flush, installFetch, NTFY, platformConfig } from './helpers.mjs';
 
 /**
- * Logging rules (SPEC section 8): addresses are partially masked at info level and shown in full only
- * with `debug` on, except ntfy topics, which are always masked; message bodies never reach an info line unless `debug` is on.
+ * Logging rules (SPEC section 8): addresses are partially masked and message text is never logged, at every level and
+ * with `debug` on too.
  */
 
 test('maskAddress: phone numbers keep the country code and the last four digits', () => {
@@ -20,7 +20,9 @@ test('maskAddress: phone numbers keep the country code and the last four digits'
   // Short values never reveal the tail.
   assert.equal(maskAddress('+1234', 'sms'), '+1***');
   assert.equal(maskAddress('123456', 'sms'), '12***');
-  assert.equal(maskAddress('1234567', 'sms'), '12345***4567');
+  assert.equal(maskAddress('1234567', 'sms'), '12***67');
+  assert.equal(maskAddress('6785550101', 'sms'), '67***01', 'no country code: the long form would show nine of ten digits');
+  assert.equal(maskAddress('+4712345678', 'sms'), '+4712***5678');
   assert.equal(maskAddress('', 'sms'), '***');
 });
 
@@ -51,6 +53,9 @@ const EMAIL = 'alex@example.com';
 const CHAT = '123456789';
 const BODY_MARKER = 'kitchen-sink-body-marker';
 const SUBJECT_MARKER = 'subject-line-marker';
+
+/** What the accessory uses of the Homebridge API. */
+const api = { hap: { HapStatusError, HAPStatus } };
 
 class FakeAccessory {
   constructor(displayName, UUID) {
@@ -118,7 +123,7 @@ const SWITCH = {
 async function flip({ debug = false, failing = [] } = {}) {
   const logger = fakeLogger(debug);
   const platform = {
-    Service, Characteristic, log: logger.log,
+    Service, Characteristic, api, log: logger.log,
     masterSwitchName: 'Notifications Enabled',
     isMasterOn: () => true,
   };
@@ -137,7 +142,7 @@ async function flip({ debug = false, failing = [] } = {}) {
   return { lines: logger.lines, text: logger.text(), info: at('info'), warn: at('warn'), debug: at('debug'), providers };
 }
 
-test('flip handler: at info level the body never appears and every address is masked; the body reaches the debug level only', async () => {
+test('flip handler: at info level the body never appears and every address is masked, at every level', async () => {
   const { info, warn, debug, text, providers } = await flip();
   assert.equal(providers.get('twilio-main').requests.length, 2, 'both Twilio actions were sent');
   assert.equal(providers.get('telegram-home').requests.length, 1);
@@ -156,8 +161,10 @@ test('flip handler: at info level the body never appears and every address is ma
   assert.ok(!visible.includes(BODY_MARKER), `the body appears at info level:\n${visible}`);
   assert.ok(!visible.includes(SUBJECT_MARKER), `the subject appears at info level:\n${visible}`);
 
-  // With debug off the body goes to the Homebridge debug level, which is silent unless Homebridge runs with -D.
-  assert.ok(debug.some((line) => line.includes(BODY_MARKER)), 'the body is still available at the debug level');
+  // Homebridge's debug level shows with -D, so it holds nothing private either.
+  for (const value of [BODY_MARKER, SUBJECT_MARKER, PHONE, EMAIL, CHAT]) {
+    assert.ok(!debug.join('\n').includes(value), `${value} appears at the debug level:\n${debug.join('\n')}`);
+  }
 });
 
 test('flip handler: a failure is warned with the masked address and the error has the address masked too', async () => {
@@ -169,15 +176,70 @@ test('flip handler: a failure is warned with the masked address and the error ha
   assert.ok(!visible.includes(BODY_MARKER));
 });
 
-test('flip handler: with debug on the body and the full addresses appear on info lines', async () => {
+test('flip handler: with debug on the text and the full addresses stay out of the log; lengths and counts are there', async () => {
   const { info, warn, text } = await flip({ debug: true, failing: [PHONE] });
-  const visible = [...info, ...warn].join('\n');
-  assert.ok(visible.includes(BODY_MARKER), `the body is logged when debug is on:\n${text}`);
-  assert.ok(visible.includes(`subject "Water Leak Alert ${SUBJECT_MARKER}"`), text);
-  assert.ok(info.includes(`[Water Leak Alert] email via twilio-main to ${EMAIL}: sent (msg-2-1)`), text);
-  assert.ok(info.includes(`[Water Leak Alert] telegram via telegram-home to ${CHAT}: sent (msg-1-1)`), text);
-  assert.ok(warn.includes(`[Water Leak Alert] sms via twilio-main to ${PHONE}: failed: rejected ${PHONE}`), text);
-  assert.ok(!visible.includes('***'), `nothing is masked when debug is on:\n${visible}`);
+  for (const value of [BODY_MARKER, SUBJECT_MARKER, PHONE, EMAIL, CHAT]) {
+    assert.ok(!text.includes(value), `${value} appears with debug on:\n${text}`);
+  }
+  const lengths = /^\[debug\] \[Water Leak Alert\] email via twilio-main: sending a subject of \d+ and body of \d+ characters to 1 recipient\(s\)$/;
+  assert.ok(info.some((line) => lengths.test(line)), text);
+  assert.ok(info.includes('[Water Leak Alert] email via twilio-main to a***@example.com: sent (msg-2-1)'), text);
+  assert.ok(warn.includes('[Water Leak Alert] sms via twilio-main to +1678***0101: failed: rejected +1678***0101'), text);
+});
+
+test('a provider error that names another recipient of the same message has that one masked too', async () => {
+  const logger = fakeLogger(true);
+  const other = 'second@example.org';
+  const platform = { Service, Characteristic, api, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
+  const send = async (req) => req.recipients.map((recipient) => ({ recipient, ok: false, error: `550 no such user: ${EMAIL}, ${other}` }));
+  const config = { ...SWITCH, actions: [{ index: 0, providerId: 'mail', channel: 'email', recipients: [EMAIL, other], subject: 's', body: 'b' }] };
+  const accessory = new FakeAccessory(SWITCH.name, uuid.generate(SWITCH.id));
+  new NotifySwitchAccessory(platform, accessory, config, new Map([['mail', { id: 'mail', type: 'smtp', send }]]));
+  await accessory.getService(Service.Switch).getCharacteristic(Characteristic.On).handleSetRequest(true).catch(() => undefined);
+  assert.ok(logger.text().includes('failed: 550 no such user: a***@example.com, s***@example.org'), logger.text());
+  assert.ok(!logger.text().includes(EMAIL) && !logger.text().includes(other), logger.text());
+});
+
+/** One flip with the given results per recipient; `answer` is what HomeKit gets. */
+async function answerFor(results, { delayMs = 0, isMasterOn = () => true } = {}) {
+  const logger = fakeLogger();
+  const platform = { Service, Characteristic, api, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn };
+  const recipients = results.map((_, i) => `+1678555010${i}`);
+  const send = async () => {
+    if (delayMs > 0) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+    return results.map((result, i) => ({ recipient: recipients[i], ...result }));
+  };
+  const accessory = new FakeAccessory(SWITCH.name, uuid.generate(SWITCH.id));
+  const config = { ...SWITCH, actions: [{ ...SWITCH.actions[0], recipients }] };
+  new NotifySwitchAccessory(platform, accessory, config, new Map([['twilio-main', { id: 'twilio-main', type: 'twilio', send }]]));
+  const on = accessory.getService(Service.Switch).getCharacteristic(Characteristic.On);
+  const started = Date.now();
+  const answer = await on.handleSetRequest(true).then(() => 'ok', (status) => status);
+  return { answer, on, logger, tookMs: Date.now() - started };
+}
+
+test('HomeKit is told when a flip certainly reached nobody, and only then', async () => {
+  const sent = { ok: true, id: 'x' };
+  const failed = { ok: false, error: 'rejected' };
+  const nobody = await answerFor([failed, failed]);
+  assert.equal(nobody.answer, HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+  assert.equal(await nobody.on.handleGetRequest(), false, 'the switch reads off again and can be turned on again');
+  assert.equal((await answerFor([sent, sent])).answer, 'ok');
+  assert.equal((await answerFor([sent, failed])).answer, 'ok', 'someone was reached');
+  assert.equal((await answerFor([failed, { ...failed, uncertain: true }])).answer, 'ok', 'the message may have been sent');
+  assert.equal((await answerFor([failed], { isMasterOn: () => false })).answer, 'ok', 'nothing was tried');
+});
+
+test('a slow send is answered within the wait, finishes in the background, and the switch turns itself off', async () => {
+  const slow = await answerFor([{ ok: false, error: 'rejected' }], { delayMs: 4000 });
+  assert.equal(slow.answer, 'ok');
+  assert.ok(slow.tookMs >= 2400 && slow.tookMs < 3900, `answered after ${slow.tookMs} ms`);
+  assert.equal(slow.on.value, true);
+  await new Promise((resolve) => setTimeout(resolve, 2000));
+  assert.equal(slow.on.value, false);
+  assert.match(slow.logger.text(), /failed: rejected/);
 });
 
 test('ntfy topics stay masked with debug on: in the send line, the failure line, the error text and the provider debug line', async () => {
@@ -187,11 +249,11 @@ test('ntfy topics stay masked with debug on: in the send line, the failure line,
     ? { status: 200, body: JSON.stringify({ id: 'abc123' }) }
     : { status: 403, body: JSON.stringify({ code: 40301, http: 403, error: 'forbidden' }) }));
   try {
-    const platform = { Service, Characteristic, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
+    const platform = { Service, Characteristic, api, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
     const config = { ...SWITCH, actions: [{ index: 0, providerId: NTFY.id, channel: 'ntfy', recipients: topics, body: BODY_MARKER }] };
     const accessory = new FakeAccessory(SWITCH.name, uuid.generate(SWITCH.id));
     new NotifySwitchAccessory(platform, accessory, config, new Map([[NTFY.id, new NtfyProvider(NTFY, logger.log)]]));
-    await accessory.getService(Service.Switch).getCharacteristic(Characteristic.On).handleSetRequest(true);
+    await accessory.getService(Service.Switch).getCharacteristic(Characteristic.On).handleSetRequest(true).catch(() => undefined);
     for (let i = 0; i < 50 && !/messages? sent/.test(logger.text()); i += 1) {
       await flush();
     }
@@ -205,7 +267,7 @@ test('ntfy topics stay masked with debug on: in the send line, the failure line,
   assert.ok(text.includes(`ntfy via ${NTFY.id} to ho***q2: sent (abc123)`), text);
   assert.ok(text.includes('message accepted for topic ho***q2'), text);
   assert.ok(text.includes(`ntfy via ${NTFY.id} to ga***3p: failed: ntfy rejected the credentials for topic ga***3p (HTTP 403)`), text);
-  assert.ok(text.includes(BODY_MARKER), 'the body is still logged with debug on');
+  assert.ok(!text.includes(BODY_MARKER), 'the text is not logged with debug on either');
 });
 
 test('ntfy topics are masked in startup validation messages: a duplicate and a mistyped one', async () => {
@@ -224,7 +286,7 @@ test('ntfy topics are masked in startup validation messages: a duplicate and a m
 test('cooldown: a flip that certainly reached nobody does not hold it; a sent, partly sent or uncertain one does', async () => {
   const attempts = async (first) => {
     const logger = fakeLogger();
-    const platform = { Service, Characteristic, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
+    const platform = { Service, Characteristic, api, log: logger.log, masterSwitchName: 'Notifications Enabled', isMasterOn: () => true };
     let calls = 0;
     const send = async (req) => {
       calls += 1;
@@ -235,7 +297,7 @@ test('cooldown: a flip that certainly reached nobody does not hold it; a sent, p
     new NotifySwitchAccessory(platform, accessory, config, new Map([['twilio-main', { id: 'twilio-main', type: 'twilio', send }]]));
     const on = accessory.getService(Service.Switch).getCharacteristic(Characteristic.On);
     for (let i = 0; i < 2; i += 1) {
-      await on.handleSetRequest(true);
+      await on.handleSetRequest(true).catch(() => undefined);
       await flush(10);
     }
     return calls;

@@ -1,7 +1,7 @@
 import type { CharacteristicValue, PlatformAccessory, Service } from 'homebridge';
 
 import type { NotifySwitchPlatform } from './platform.js';
-import { PLUGIN_VERSION, SWITCH_RESET_DELAY_MS } from './settings.js';
+import { FLIP_ANSWER_WAIT_MS, PLUGIN_VERSION, SWITCH_RESET_DELAY_MS } from './settings.js';
 import { renderAction, sendAction } from './send.js';
 import { buildTemplateVariables, DEFAULT_TEMPLATE_FORMATS } from './template.js';
 import type { TemplateFormats } from './template.js';
@@ -17,7 +17,7 @@ interface ActionOutcome {
 
 /**
  * One HomeKit switch (SPEC sections 7 and 9). Always reads as off; turning it on fires the
- * configured actions and the switch flips itself back off after one second.
+ * configured actions and the switch flips itself back off one second after the flip was answered.
  */
 export class NotifySwitchAccessory {
   private readonly service: Service;
@@ -84,21 +84,36 @@ export class NotifySwitchAccessory {
       : Characteristic.ContactSensorState.CONTACT_DETECTED;
   }
 
-  /** HomeKit SET handler. Returns immediately; the send runs in the background (SPEC section 7, step 1). */
-  private handleSet(value: CharacteristicValue): void {
+  /**
+   * HomeKit SET handler (SPEC section 7, step 1). Waits briefly for the send, so a flip that reached nobody fails
+   * in the Home app instead of looking like a success. A send that takes longer goes on in the background.
+   */
+  private async handleSet(value: CharacteristicValue): Promise<void> {
     if (value !== true) {
       // Turning the switch off from HomeKit is a no-op.
       this.on = false;
       return;
     }
     this.on = true;
-    this.scheduleReset();
-    this.flip().catch((err: unknown) => {
+    const sending = this.flip().catch((err: unknown) => {
       this.platform.log.error(`${this.label} unexpected error while sending: ${err instanceof Error ? err.message : String(err)}`);
+      return true;
     });
+    let timer: NodeJS.Timeout | undefined;
+    const waited = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), FLIP_ANSWER_WAIT_MS);
+    });
+    const failed = await Promise.race([sending, waited]);
+    clearTimeout(timer);
+    this.scheduleReset();
+    if (failed) {
+      const { HapStatusError, HAPStatus } = this.platform.api.hap;
+      this.on = false;
+      throw new HapStatusError(HAPStatus.SERVICE_COMMUNICATION_FAILURE);
+    }
   }
 
-  /** Step 8: after one second set On back to false and notify HomeKit. */
+  /** Step 8: one second after the answer set On back to false and notify HomeKit. */
   private scheduleReset(): void {
     if (this.resetTimer) {
       clearTimeout(this.resetTimer);
@@ -110,23 +125,24 @@ export class NotifySwitchAccessory {
     }, SWITCH_RESET_DELAY_MS);
   }
 
-  private async flip(): Promise<void> {
+  /** Runs the flip. True when it certainly reached nobody, which is what HomeKit is told as a failure. */
+  private async flip(): Promise<boolean> {
     const log = this.platform.log;
 
     if (!this.platform.isMasterOn()) {
       log.info(`${this.label} flip suppressed: master switch "${this.platform.masterSwitchName}" is off`);
-      return;
+      return false;
     }
     if (!this.config.enabled) {
       log.info(`${this.label} flip suppressed: switch is disabled in the configuration`);
-      return;
+      return false;
     }
     const now = Date.now();
     const cooldownMs = this.config.cooldownSeconds * 1000;
     if (cooldownMs > 0 && this.lastSendAt > 0 && now - this.lastSendAt < cooldownMs) {
       const remaining = Math.ceil((cooldownMs - (now - this.lastSendAt)) / 1000);
       log.info(`${this.label} flip ignored: cooldown active, ${remaining}s remaining`);
-      return;
+      return false;
     }
     this.lastSendAt = now;
 
@@ -166,6 +182,7 @@ export class NotifySwitchAccessory {
     }
 
     this.evaluateFailure(total, failed);
+    return reachedNobody;
   }
 
   private async runAction(action: ResolvedAction, vars: ReturnType<typeof buildTemplateVariables>): Promise<ActionOutcome> {
@@ -173,8 +190,9 @@ export class NotifySwitchAccessory {
     const where = `${action.channel} via ${action.providerId}`;
     const rendered = renderAction(action, vars);
 
-    // Bodies are logged only when debug is on (SPEC section 8, item 4).
-    log.debug(`${this.label} ${where}${rendered.subject !== undefined ? ` subject "${rendered.subject}"` : ''} body: ${rendered.body}`);
+    // The text itself is never logged, at any level (SPEC section 8, item 4).
+    const subject = rendered.subject !== undefined ? `subject of ${rendered.subject.length} and ` : '';
+    log.debug(`${this.label} ${where}: sending a ${subject}body of ${rendered.body.length} characters to ${action.recipients.length} recipient(s)`);
 
     // Exactly one result per recipient, whatever the provider returned.
     const complete = await sendAction(action, this.providers.get(action.providerId), rendered);
@@ -184,8 +202,8 @@ export class NotifySwitchAccessory {
       if (result.ok) {
         log.info(`${this.label} ${where} to ${to}: sent${result.id ? ` (${result.id})` : ''}`);
       } else {
-        // The error can name the recipient; show it the way `address()` does.
-        const error = (result.error ?? '').split(result.recipient).join(to);
+        // The error can name this recipient or another one of the same message.
+        const error = log.maskIn(result.error ?? '', action.recipients, action.channel);
         log.warn(`${this.label} ${where} to ${to}: failed: ${error || 'unknown error'}`);
       }
     }

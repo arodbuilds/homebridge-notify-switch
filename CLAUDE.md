@@ -21,8 +21,8 @@ Project conventions for every session working in this repository.
 - TypeScript `strict` stays on and `npm run lint` must pass with zero warnings (`--max-warnings=0`).
 - `nodemailer` and `@homebridge/plugin-ui-utils` are the only runtime dependencies; no new runtime dependencies without stating why in the PR.
 - Never throw from a provider. Every failure resolves to a `RecipientResult` with a sanitized `error` string.
-- Never log credentials at any level. Never log message bodies at info level (only when `debug` is on, via `PluginLogger.debug`).
-- Mask addresses in info logs through `PluginLogger.address()`.
+- Never log credentials at any level. Never log message bodies or subjects at any level, `debug` included.
+- Mask addresses in every log line through `PluginLogger.address()`, and in provider error text through `PluginLogger.maskIn()`.
 - Provider errors are reduced to a code and a short message before logging; never log raw provider error objects or request dumps.
 - TLS certificate verification is never configurable.
 - Provider modules are loaded lazily by type from `src/providers/index.ts`; the switch code depends only on the `Provider` interface in `src/types.ts`.

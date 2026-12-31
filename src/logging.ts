@@ -4,8 +4,9 @@ import { escapeControlCharacters } from './text.js';
 import type { Channel } from './types.js';
 
 /**
- * Partially masks an address for info-level logs (SPEC section 8, item 1).
+ * Partially masks an address for the log, at every level (SPEC section 8, item 1).
  * `+16785550101` becomes `+1678***0101`, `alex@example.com` becomes `a***@example.com`,
+ * a number without a country code `6785550101` becomes `67***01`,
  * a Telegram chat id `123456789` becomes `12***89`, an ntfy topic `home-alerts` becomes `ho***ts`.
  */
 export function maskAddress(address: string, channel: Channel): string {
@@ -14,7 +15,10 @@ export function maskAddress(address: string, channel: Channel): string {
     if (address.length <= 6) {
       return `${address.slice(0, 2)}***`;
     }
-    return `${address.slice(0, 5)}***${address.slice(-4)}`;
+    // Without a country code the longer form would leave almost nothing masked.
+    return address.startsWith('+') && address.length >= 11
+      ? `${address.slice(0, 5)}***${address.slice(-4)}`
+      : `${address.slice(0, 2)}***${address.slice(-2)}`;
   }
   case 'email': {
     const at = address.indexOf('@');
@@ -73,10 +77,16 @@ export class PluginLogger {
   }
 
   /**
-   * Address as it should appear in a log line: full when debug is on, masked otherwise. An ntfy topic is
-   * masked in debug mode too: without a login its name is all that protects it, and logs get shared.
+   * Address as it should appear in a log line: masked, with `debug` on too, because logs get shared.
    */
   address(address: string, channel: Channel): string {
-    return this.debugEnabled && channel !== 'ntfy' ? address : maskAddress(address, channel);
+    return maskAddress(address, channel);
+  }
+
+  /** A provider's error text with every one of `addresses` masked: a server can name any recipient in its answer. */
+  maskIn(text: string, addresses: readonly string[], channel: Channel): string {
+    // Longest first, so an address that is part of another one does not break it up.
+    return [...addresses].filter((address) => address.length > 0).sort((a, b) => b.length - a.length)
+      .reduce((out, address) => out.split(address).join(maskAddress(address, channel)), text);
   }
 }

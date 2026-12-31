@@ -1,6 +1,6 @@
 # homebridge-notify-switch Specification
 
-Status: Current as of 1.3.6
+Status: Current as of 1.3.7
 Repository: https://github.com/arodbuilds/homebridge-notify-switch
 Package: homebridge-notify-switch
 Author: arodbuilds
@@ -167,7 +167,7 @@ All configuration lives in the platform block. Field names are final unless chan
 3. `defaultCountry` (ISO 3166-1 alpha-2, default `US`). Used by the UI phone number entry and by startup normalization of numbers lacking a plus sign. The custom UI prefills it on first load from the browser locale, else from the Homebridge host's time zone, else `US` (section 11.2, item 21); startup normalization always uses the saved value, `US` when absent.
 4. `masterSwitch.enabled` (boolean, default true). Whether to expose the master switch accessory.
 5. `masterSwitch.name` (string, default "Notifications Enabled").
-6. `debug` (boolean, default false). Verbose logging; never includes secrets or full ntfy topic names even when on (section 8, item 1).
+6. `debug` (boolean, default false). Verbose logging; never includes secrets, message text or full addresses even when on (section 8, items 1 and 4).
 7. `defaultProviders` (object, optional, from 1.1.0). Maps a channel (`sms`, `email`, `telegram`, `ntfy`) to the id of the provider switches use on that channel unless an action names another. Only channels with more than one provider carry an entry (section 5.7).
 8. `timeFormat` (enum `12h`, `24h`; default `12h`, from 1.2.0). How `{{time}}` and the time part of `{{datetime}}` render (section 5.6).
 9. `dateFormat` (enum `mdy`, `dmy`, `ymd`; default `mdy`, from 1.2.0). How `{{date}}` and the date part of `{{datetime}}` render (section 5.6).
@@ -346,25 +346,25 @@ Test connection (section 11.2, item 3): GET `{server}/v1/health` without credent
 
 ## 7. Runtime behavior on flip
 
-1. HomeKit sets `On` to true. The handler returns immediately.
+1. HomeKit sets `On` to true. The handler waits for the result for up to 2.5 seconds (from 1.3.7; before, it returned immediately), which stays below the 3 seconds after which Homebridge calls a plugin slow. When the flip certainly reached nobody (every recipient failed and none is uncertain, section 6, rule 2) and that is known in time, the set fails with SERVICE_COMMUNICATION_FAILURE, so the Home app shows an error instead of a success. Everything else is answered as a success: a send still under way, which goes on in the background, a partial failure, and a flip stopped by step 2. This does not depend on `failureMode` or the failure sensor.
 2. If the master switch is off, or the switch is disabled, or the cooldown is active, log at info and go to step 8.
 3. Resolve recipients for each action: union of referenced groups' lists for that channel plus `recipients`, deduplicated.
 4. Render template variables.
 5. Fire all actions in parallel. Each provider applies its own concurrency cap.
 6. Collect results. Log one line per recipient (see section 8) and one summary line per switch.
 7. Evaluate `failureMode` and update the failure sensor if enabled.
-8. After 1 second, set `On` back to false and notify HomeKit.
+8. 1 second after the handler has answered, set `On` back to false and notify HomeKit. After a failed set it is false at once.
 
 Setting `On` to false from HomeKit is a no-op.
 
 ## 8. Logging
 
-1. Info on each send: `[Water Leak Alert] sms via twilio-main to +1678***0101: sent (SM...)`. Phone numbers, email addresses, chat ids and topic names are partially masked in info logs; full phone numbers, email addresses and chat ids appear only when `debug` is true. Topic names stay masked with `debug` on too, in provider errors and in startup validation messages as well (from 1.3.6), because without a login the name is all that protects a topic.
+1. Info on each send: `[Water Leak Alert] sms via twilio-main to +1678***0101: sent (SM...)`. Phone numbers, email addresses, chat ids and topic names are partially masked in every line, with `debug` on too, in provider errors and in startup validation messages as well (topic names from 1.3.6, the others from 1.3.7), because logs get shared. A number without a country code keeps two digits at each end. A provider error has every recipient of its message masked, not only the one it is reported for.
 2. Warn on each failure with the provider's error code and a short message.
 3. Error only for configuration problems at startup.
-4. Message bodies are never logged at info. With `debug` true, bodies are logged.
+4. Message bodies and subjects are never logged, at any level (from 1.3.7). With `debug` true, one line per action gives their lengths and the number of recipients.
 5. Secrets are never logged at any level. Error objects from providers are reduced to code and message before logging.
-6. Every line written through the plugin's logger has its control characters escaped (`\n`, `\r`, `\t`, `\u001b`), and every configuration value quoted in a validation message is escaped and cut to 80 characters, so nothing from config.json or a provider's reply can start a new log line or emit a terminal escape sequence (section 12, item 12). With `debug` on, a multi-line body is logged on one line with `\n` in it.
+6. Every line written through the plugin's logger has its control characters escaped (`\n`, `\r`, `\t`, `\u001b`), and every configuration value quoted in a validation message is escaped and cut to 80 characters, so nothing from config.json or a provider's reply can start a new log line or emit a terminal escape sequence (section 12, item 12).
 
 ## 9. Failure sensor
 

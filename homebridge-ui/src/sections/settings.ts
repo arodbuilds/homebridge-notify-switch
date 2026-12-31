@@ -266,8 +266,8 @@ export function renderSettings(app: App, container: HTMLElement): void {
     app.changed();
   }, {
     path: 'debug',
-    help: 'Verbose logging, including message bodies and full phone numbers, email addresses and chat IDs. '
-      + 'Credentials and full ntfy topic names are never logged, even with this on. Remove anything private before you share a log.',
+    help: 'Verbose logging, including the response behind each failure. '
+      + 'Credentials, message text and full addresses are never logged, even with this on.',
   }));
   container.appendChild(advancedPanel(app));
 }
