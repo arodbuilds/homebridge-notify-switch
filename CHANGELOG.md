@@ -21,7 +21,6 @@ A failed send no longer looks like a success in the Home app, and the log no lon
 ### Changed
 
 - **The switch turns itself off one second after the send was answered**, so it can stay on up to 3.5 seconds when a server is slow.
-- **Homebridge's own plugin checks run on GitHub** on every push.
 
 ## [1.3.6] - 2026-12-29
 
