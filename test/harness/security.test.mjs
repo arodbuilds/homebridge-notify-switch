@@ -60,9 +60,9 @@ test('validation: a configuration value quoted in an issue cannot start a new lo
   assert.equal(result.config, undefined);
   const lines = errors(result);
   assert.equal(lines.length, 4, lines.join('\n'));
-  assert.equal(lines[0], 'groups[0].sms[0]: "+1\\nERROR fake line" is not a valid phone number; use E.164 such as +16785550100');
-  assert.equal(lines[1], 'groups[0].email[0]: "a\\u001b[31m@example.com" is not a valid email address', 'a control character fails the email pattern');
-  assert.equal(lines[2], 'groups[0].telegram[0]: "12\\r34" is not a Telegram chat id (digits only, negative for group chats)');
+  assert.equal(lines[0], 'groups[0].sms[0]: "+1\\nER***line" is not a valid phone number; use E.164 such as +16785550100');
+  assert.equal(lines[1], 'groups[0].email[0]: "a***@example.com" is not a valid email address', 'a control character fails the email pattern');
+  assert.equal(lines[2], 'groups[0].telegram[0]: "12***34" is not a Telegram chat id (digits only, negative for group chats)');
   assert.match(lines[3], /^switches\[0\]\.actions\[0\]\.providerId: no provider with id "twi\\nlio"/);
   for (const line of [...lines, ...warnings(result), ...result.notices]) {
     assert.equal(hasControl(line), false, line);

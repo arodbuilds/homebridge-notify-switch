@@ -314,9 +314,9 @@ test('validation: a stored address that breaks the email rule warns and does not
   }), fakeLogger().log);
   assert.deepEqual(errors(result), []);
   assert.deepEqual(warnings(result), [
-    'providers[0].from.address: "x;y@example.com" is not a valid email address; email from this provider may fail',
-    'groups[0].email[1]: "a,b@example.com" is not a valid email address; nothing will be sent to it',
-    'switches[0].actions[0].recipients[0]: "c@b..com" is not a valid email address; nothing will be sent to it',
+    'providers[0].from.address: "x***@example.com" is not a valid email address; email from this provider may fail',
+    'groups[0].email[1]: "a***@example.com" is not a valid email address; nothing will be sent to it',
+    'switches[0].actions[0].recipients[0]: "c***@b..com" is not a valid email address; nothing will be sent to it',
   ]);
 });
 
