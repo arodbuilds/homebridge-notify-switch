@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- **Homebridge's own plugin checks run on GitHub** on every push. Nothing in the plugin changes.
+
 ## [1.3.7] - 2026-12-31
 
 A failed send no longer looks like a success in the Home app, and the log no longer shows message text or full addresses. Nothing changes in the configuration format or in what the plugin sends.
